@@ -200,3 +200,75 @@ def test_v2_get_navigation() -> None:
     (nav,) = server.get_navigation("API_BUSINESS_PARTNER", "A_BusinessPartner")["navigation"]
     assert nav["target_keys"] == ["BusinessPartner", "AddressID"]
     assert nav["target_entity_sets"] == ["A_BusinessPartnerAddress"]
+
+
+# ---------------------------------------------------------------- Phase 4: search / get_operation / build_odata_query
+
+
+def test_search_tool() -> None:
+    result = server.search("quantity")
+    assert result["total"] == 2
+    assert result["hits"][0] == {
+        "kind": "property",
+        "name": "OrderQuantity",
+        "service": "SALES",
+        "parent": "SalesOrderItemType",
+        "label": "Order Quantity",
+    }
+
+
+def test_search_tool_unknown_service() -> None:
+    assert server.search("x", service="NOPE")["error"] == "service not found: NOPE"
+
+
+def test_get_operation_overloads() -> None:
+    result = server.get_operation("SALES", "getprice")
+    assert result["name"] == "GetPrice"
+    assert [len(v["parameters"]) for v in result["variants"]] == [1, 2]
+    assert result["variants"][0] == {
+        "kind": "function",
+        "http_method": "GET",
+        "parameters": [{"name": "Material", "type": "Edm.String", "nullable": False}],
+        "return_type": "Edm.Decimal",
+    }
+
+
+def test_get_operation_bound_action() -> None:
+    (variant,) = server.get_operation("SALES", "Approve")["variants"]
+    assert variant["is_bound"] is True
+    assert variant["binding_type"] == "SalesOrderType"
+    assert variant["binding_entity_sets"] == ["SalesOrder", "SalesOrderArchive"]
+
+
+def test_get_operation_not_found() -> None:
+    assert server.get_operation("SALES", "Aprove") == {
+        "error": "operation not found: Aprove",
+        "did_you_mean": ["Approve"],
+    }
+
+
+def test_build_odata_query_tool() -> None:
+    assert server.build_odata_query("SALES", "salesorder", select=["SalesOrder"], top=1) == {
+        "service": "SALES",
+        "entity_set": "SalesOrder",
+        "url": "/SalesOrder?$select=SalesOrder&$top=1",
+    }
+
+
+def test_build_odata_query_tool_reports_unknown_fields() -> None:
+    result = server.build_odata_query("SALES", "SalesOrder", select=["Qty"], expand=["_Item($select=Matrial)"])
+    assert result == {
+        "error": "unknown fields",
+        "problems": [
+            {"option": "$select", "field": "Qty", "did_you_mean": []},
+            {"option": "$expand(_Item)/$select", "field": "Matrial", "did_you_mean": ["Material"]},
+        ],
+    }
+
+
+def test_build_odata_query_tool_ambiguous_entity_set() -> None:
+    result = server.build_odata_query("SALES", "SalesOrderType")
+    assert result == {
+        "error": "entity set not found: SalesOrderType",
+        "did_you_mean": ["SalesOrder", "SalesOrderArchive"],
+    }

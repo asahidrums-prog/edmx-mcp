@@ -14,9 +14,11 @@ from typing import Any, ParamSpec
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
 
-from .models import ComplexType, EntityType, Property, Service
-from .query import paginate
-from .repository import EdmxMcpError, Repository, close_matches, find_ci
+# `mcp dev src/edmx_mcp/server.py` はこのファイルを単体で読み込むため、相対 import ではなく絶対 import にする
+from edmx_mcp import query
+from edmx_mcp.models import ComplexType, EntityType, Property, Service
+from edmx_mcp.query import paginate
+from edmx_mcp.repository import EdmxMcpError, Repository, close_matches, find_ci
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +248,83 @@ def get_navigation(service: str, entity: str) -> dict[str, Any]:
             item["target_entity_sets"] = svc.entity_sets_for_type(target.name)
         navs.append(item)
     return {"service": svc.name, "entity_type": resolved.type_name, "navigation": navs}
+
+
+@mcp.tool(annotations=READ_ONLY)
+@tool_errors
+def search(keyword: str, service: str | None = None, limit: int = 20) -> dict[str, Any]:
+    """キーワードでエンティティ・項目・ナビゲーション・操作を探す。正確な名前が分からないときに最初に使う。
+
+    名前とラベル（人が読む説明）の両方を、大文字小文字を無視した部分一致で探す。
+    SAP の項目名は略語が多い（Qty、Deliv など）ので、英語のラベルで探すと見つかりやすい。
+    並びは 名前の完全一致 > 前方一致 > 部分一致 > ラベルだけ一致 の順。
+    total はヒット総数。limit より多ければ service を指定するかキーワードを変えて絞り込む。
+    """
+    repo = get_repo()
+    hits, total = query.search(repo.services(service), keyword, limit)
+    result: dict[str, Any] = {"keyword": keyword, "total": total, "hits": [h.to_dict() for h in hits]}
+    if service is not None:
+        result["service"] = repo.get_service(service).name
+    return result
+
+
+@mcp.tool(annotations=READ_ONLY)
+@tool_errors
+def get_operation(service: str, name: str) -> dict[str, Any]:
+    """操作（V4 の Action / Function、V2 の FunctionImport）の呼び方を返す。
+
+    種別、HTTP メソッド、パラメータ、戻り値型を返す。同じ名前で引数違いの定義が複数あれば variants に全部入る。
+    is_bound の操作はエンティティ経由で呼ぶ（例: POST /SalesOrder('1')/Namespace.Approve）。
+    その場合は紐づく型（binding_type）と、その型を使う EntitySet（binding_entity_sets）も返す。
+    """
+    repo = get_repo()
+    svc = repo.get_service(service)
+    ops = repo.resolve_operation(svc, name)
+    variants = []
+    for op in ops:
+        v: dict[str, Any] = {"kind": op.kind}
+        if op.http_method:
+            v["http_method"] = op.http_method
+        if op.is_bound:
+            v["is_bound"] = True
+            v["binding_type"] = op.binding_type
+            v["binding_entity_sets"] = svc.entity_sets_for_type(op.binding_type or "")
+        v["parameters"] = [p.to_dict() for p in op.parameters]
+        if op.return_type:
+            v["return_type"] = op.return_type
+        variants.append(v)
+    return {"service": svc.name, "name": ops[0].name, "variants": variants}
+
+
+@mcp.tool(annotations=READ_ONLY)
+@tool_errors
+def build_odata_query(
+    service: str,
+    entity_set: str,
+    select: list[str] | None = None,
+    filter: str | None = None,
+    expand: list[str] | None = None,
+    orderby: list[str] | None = None,
+    top: int | None = None,
+    skip: int | None = None,
+    count: bool = False,
+) -> dict[str, Any]:
+    """項目名を EDMX と照合したうえで、OData クエリの相対 URL を組み立てる。URL やコードを書く最後の確認に使う。
+
+    select: 項目名の一覧。"to_Item/Material" のようなパスも可。
+    filter: $filter の式（例 "Customer eq '1000'"）。項目名らしい単語だけを簡易的に検証する。
+    expand: ナビゲーション名の一覧。V4 では "_Item($select=Material;$filter=Plant eq '1010')" のように
+        展開先のオプションも書け、展開先の項目名も検証する。
+    orderby: "SalesOrder desc" の形の一覧。top / skip: 件数。count: 件数も取得（V2 は $inlinecount）。
+    存在しない名前があれば URL は作らず、problems に場所（option）・名前・候補（did_you_mean）を返す。
+    """
+    repo = get_repo()
+    svc = repo.get_service(service)
+    es = repo.resolve_entity_set(svc, entity_set)
+    url = query.build_odata_query(
+        svc, es, select=select, filter=filter, expand=expand, orderby=orderby, top=top, skip=skip, count=count
+    )
+    return {"service": svc.name, "entity_set": es.name, "url": url}
 
 
 def main() -> None:

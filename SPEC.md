@@ -68,6 +68,7 @@ edmx-mcp/
     ├── fixtures/           # 手作りの小さな EDMX（V4 用・V2 用）
     ├── test_parser.py
     ├── test_repository.py
+    ├── test_query.py       # 【変更】検索と URL 組み立ての単体テスト
     └── test_tools.py
 ```
 
@@ -249,6 +250,7 @@ class Service:
 ```
 
 - `fields` で絞った場合は、省略したプロパティ数を `omitted_properties` として返す（全体像を AI に伝えるため）
+- 【変更】`fields` に存在しない名前があれば、エラーにせず `unknown_fields`（候補付き）として一緒に返す
 - 【変更】`entity_set` は `entity_sets`（リスト）に変更した（§8）
 - 【変更】プロパティの型が ComplexType / EnumType の場合は `"type_kind": "complex"` / `"enum"` を付ける。AI はその型名で `get_entity` を呼べば中身を見られる
 
@@ -325,7 +327,7 @@ class Service:
 ## 10. 実装上の注意
 
 - **stdio サーバーでは標準出力に何も書かない**（`print` 禁止）。ログは `logging` で標準エラー出力へ
-- 型ヒントと docstring を必ず書く（FastMCP はこれをツールのスキーマ・説明として AI に渡す）
+- 型ヒントと docstring を必ず書く（MCP SDK はこれをツールのスキーマ・説明として AI に渡す）
 - 解析ロジック（parser / repository / query）は MCP に依存させず、純粋な Python として単体テストできるようにする
 
 ## 11. 開発フェーズ
