@@ -38,13 +38,14 @@ Python 学習コースの自由成果物として作成する。実装は Claude
 | 項目 | 採用 |
 |---|---|
 | 言語 | Python 3.11 以上 |
-| MCP | 公式 Python SDK（`mcp[cli]`）の `FastMCP` |
+| MCP | 公式 Python SDK（`mcp[cli]` 2.x）の `MCPServer`（1.x の `FastMCP` から改名）【変更】 |
 | XML 解析 | 標準ライブラリ `xml.etree.ElementTree` |
 | パッケージ管理 | `uv` |
 | テスト | `pytest` |
 | トランスポート | stdio（Claude Code からローカル起動） |
 
-> MCP Python SDK は更新が速いので、実装前に公式 README で `FastMCP` の import パスと起動方法を確認すること。
+> MCP Python SDK は更新が速いので、実装前に公式 README で import パスと起動方法を確認すること。
+> 【変更】実装時点（2026-12）の SDK は 2.x で、`FastMCP` は `MCPServer` に改名されている（`from mcp.server.mcpserver import MCPServer`）。使い方（`@mcp.tool()`、`mcp.run()`、`mcp dev`）は同じ。
 
 ## 4. ディレクトリ構成
 
@@ -58,7 +59,7 @@ edmx-mcp/
 │   └── API_BUSINESS_PARTNER.edmx
 ├── src/edmx_mcp/
 │   ├── __init__.py
-│   ├── server.py           # FastMCP の定義とツール
+│   ├── server.py           # MCPServer の定義とツール
 │   ├── models.py           # dataclass による内部モデル
 │   ├── parser.py           # EDMX → 内部モデル（V2/V4）
 │   ├── repository.py       # フォルダ読み込み・キャッシュ・名前解決

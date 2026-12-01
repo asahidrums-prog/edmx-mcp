@@ -1,0 +1,11 @@
+# SAP からダウンロードした EDMX は再配布しない
+specs/*
+!specs/.gitkeep
+
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
