@@ -20,3 +20,8 @@ def fixtures_dir() -> Path:
 @pytest.fixture(scope="session")
 def v4_service() -> Service:
     return parse_edmx(FIXTURES / "v4_sales.edmx")
+
+
+@pytest.fixture(scope="session")
+def v2_service() -> Service:
+    return parse_edmx(FIXTURES / "v2_partner.edmx")

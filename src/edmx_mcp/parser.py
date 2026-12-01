@@ -454,5 +454,83 @@ def _parse_v4(root: ET.Element, name: str, file: str) -> Service:
 # ============================================================ OData V2
 
 
+# V2 の項目に付く SAP 独自属性 → Property.flags のキー（属性がある場合だけ記録する）
+_V2_PROPERTY_FLAGS = ("creatable", "updatable", "filterable", "sortable")
+# V2 の EntitySet に付く SAP 独自属性（属性がなければ True）
+_V2_ENTITY_SET_FLAGS = ("creatable", "updatable", "deletable")
+
+
+class _V2Parser(_V4Parser):
+    """V2 は形が違うところ（ラベル・可否・ナビ・操作）だけ上書きし、残りは V4 と共通。
+
+    ラベルや可否は属性に直接書かれているので、注釈の 2 周目は「足りない分を補う」だけになる。
+    """
+
+    def __init__(self, root: ET.Element, name: str, file: str) -> None:
+        super().__init__(root, name, file)
+        self.svc.odata_version = "2.0"
+        # Association 名 → {Role: (遷移先の型, 多重度)}
+        self.associations: dict[str, dict[str, tuple[str, str]]] = {}
+        for schema in self.schemas:
+            for assoc in (a for a in schema if _tag(a) == "Association"):
+                self.associations[assoc.get("Name", "")] = {
+                    end.get("Role", ""): (_local_name(end.get("Type", "")), end.get("Multiplicity", ""))
+                    for end in assoc
+                    if _tag(end) == "End"
+                }
+
+    def _collect_types(self, schema: ET.Element) -> None:
+        super()._collect_types(schema)
+        for el in schema:
+            if _tag(el) == "EntityType":
+                et = self.svc.entity_types.get(el.get("Name", ""))
+                if et is not None and et.label is None:
+                    et.label = _sap_attr(el, "label")
+
+    def _property(self, el: ET.Element) -> Property:
+        prop = super()._property(el)
+        prop.label = prop.label or _sap_attr(el, "label")
+        for flag in _V2_PROPERTY_FLAGS:
+            value = _sap_attr(el, flag)
+            if value is not None:
+                prop.flags[flag] = _to_bool(value, True)
+        return prop
+
+    def _navigation(self, el: ET.Element) -> list[NavigationProperty]:
+        navs = []
+        for n in (c for c in el if _tag(c) == "NavigationProperty"):
+            assoc = self.associations.get(_local_name(n.get("Relationship", "")), {})
+            target, multiplicity = assoc.get(n.get("ToRole", ""), ("", ""))
+            if not target:
+                logger.warning("%s: cannot resolve navigation %r", self.svc.name, n.get("Name"))
+            navs.append(NavigationProperty(name=n.get("Name", ""), target_type=target, multiplicity=multiplicity))
+        return navs
+
+    def _collect_operations(self, schema: ET.Element) -> None:
+        pass  # V2 の操作は EntityContainer の FunctionImport だけ
+
+    def _collect_container(self, container: ET.Element) -> None:
+        self.containers.add(container.get("Name", ""))
+        for el in container:
+            tag = _tag(el)
+            if tag == "EntitySet":
+                es = EntitySet(
+                    name=el.get("Name", ""),
+                    entity_type=_local_name(el.get("EntityType", "")),
+                    label=_sap_attr(el, "label"),
+                    flags={flag: _to_bool(_sap_attr(el, flag), True) for flag in _V2_ENTITY_SET_FLAGS},
+                )
+                self.svc.entity_sets[es.name] = es
+            elif tag == "FunctionImport":
+                op = Operation(
+                    name=el.get("Name", ""),
+                    kind="function_import",
+                    http_method=_attr_by_local_name(el, "HttpMethod") or "GET",
+                    parameters=[self._property(p) for p in el if _tag(p) == "Parameter"],
+                    return_type=_return_type(el.get("ReturnType")),
+                )
+                self.svc.operations.setdefault(op.name, []).append(op)
+
+
 def _parse_v2(root: ET.Element, name: str, file: str) -> Service:
-    raise EdmxParseError("OData V2 is not supported yet")
+    return _V2Parser(root, name, file).parse()

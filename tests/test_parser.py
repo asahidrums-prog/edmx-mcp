@@ -172,3 +172,56 @@ def test_broken_xml_raises_parse_error() -> None:
 def test_non_edmx_document_raises_parse_error() -> None:
     with pytest.raises(EdmxParseError):
         parse_edmx_string("<html><body>Login required</body></html>", "html")
+
+
+# ---------------------------------------------------------------- V2（Phase 3）
+
+
+def test_v2_service_basics(v2_service: Service) -> None:
+    assert v2_service.odata_version == "2.0"
+    assert v2_service.namespaces == ["API_BUSINESS_PARTNER"]
+    assert set(v2_service.entity_sets) == {"A_BusinessPartner", "A_BusinessPartnerAddress"}
+
+
+def test_v2_keys_properties_and_sap_label(v2_service: Service) -> None:
+    bp = v2_service.entity_types["A_BusinessPartnerType"]
+    assert bp.label == "Business Partner"
+    assert bp.keys == ["BusinessPartner"]
+    key = bp.property("BusinessPartner")
+    assert key is not None
+    assert (key.type, key.nullable, key.max_length, key.label) == ("Edm.String", False, 10, "Business Partner")
+
+
+def test_v2_property_flags_from_sap_attributes(v2_service: Service) -> None:
+    bp = v2_service.entity_types["A_BusinessPartnerType"]
+    assert bp.property("BusinessPartnerFullName").flags == {"creatable": False, "updatable": False}  # type: ignore[union-attr]
+    assert bp.property("CreationDate").flags == {"filterable": False}  # type: ignore[union-attr]
+    assert bp.property("BusinessPartner").flags == {}  # type: ignore[union-attr]
+
+
+def test_v2_navigation_resolved_through_association(v2_service: Service) -> None:
+    nav = v2_service.entity_types["A_BusinessPartnerType"].navigation_property("to_BusinessPartnerAddress")
+    assert nav is not None
+    assert (nav.target_type, nav.multiplicity) == ("A_BusinessPartnerAddressType", "*")
+    back = v2_service.entity_types["A_BusinessPartnerAddressType"].navigation_property("to_BusinessPartner")
+    assert back is not None
+    assert (back.target_type, back.multiplicity) == ("A_BusinessPartnerType", "1")
+
+
+def test_v2_entity_set_flags_from_sap_attributes(v2_service: Service) -> None:
+    assert v2_service.entity_sets["A_BusinessPartner"].flags == {"creatable": True, "updatable": True, "deletable": True}
+    address = v2_service.entity_sets["A_BusinessPartnerAddress"]
+    assert address.flags == {"creatable": False, "updatable": True, "deletable": False}
+    assert address.label == "Addresses"
+
+
+def test_v2_function_import(v2_service: Service) -> None:
+    (op,) = v2_service.operations["ReleaseBusinessPartner"]
+    assert (op.kind, op.http_method, op.is_bound) == ("function_import", "POST", False)
+    assert [p.name for p in op.parameters] == ["BusinessPartner"]
+    assert op.parameters[0].label == "Business Partner"
+    assert op.return_type == "FunctionResult"
+
+
+def test_v2_complex_type(v2_service: Service) -> None:
+    assert [p.name for p in v2_service.complex_types["FunctionResult"].properties] == ["Success"]

@@ -161,3 +161,42 @@ def test_get_navigation() -> None:
             }
         ],
     }
+
+
+# ---------------------------------------------------------------- V2 でも同じツールが動く（Phase 3）
+
+
+@pytest.fixture
+def with_v2(use_fixture_repo: Path, fixtures_dir: Path) -> None:
+    shutil.copy(fixtures_dir / "v2_partner.edmx", use_fixture_repo / "API_BUSINESS_PARTNER.edmx")
+
+
+@pytest.mark.usefixtures("with_v2")
+def test_v2_list_services() -> None:
+    versions = {s["name"]: s["odata_version"] for s in server.list_services()["services"]}
+    assert versions == {"API_BUSINESS_PARTNER": "2.0", "SALES": "4.0"}
+
+
+@pytest.mark.usefixtures("with_v2")
+def test_v2_get_entity() -> None:
+    result = server.get_entity("API_BUSINESS_PARTNER", "A_BusinessPartner", fields=["BusinessPartner"])
+    assert result["entity_type"] == "A_BusinessPartnerType"
+    assert result["properties"] == [
+        {"name": "BusinessPartner", "type": "Edm.String", "max_length": 10, "nullable": False, "label": "Business Partner"}
+    ]
+    assert result["navigation"] == [
+        {"name": "to_BusinessPartnerAddress", "target": "A_BusinessPartnerAddressType", "multiplicity": "*"}
+    ]
+
+
+@pytest.mark.usefixtures("with_v2")
+def test_v2_overview_flags() -> None:
+    sets = {s["name"]: s for s in server.get_service_overview("API_BUSINESS_PARTNER")["entity_sets"]}
+    assert sets["A_BusinessPartnerAddress"]["flags"] == {"creatable": False, "updatable": True, "deletable": False}
+
+
+@pytest.mark.usefixtures("with_v2")
+def test_v2_get_navigation() -> None:
+    (nav,) = server.get_navigation("API_BUSINESS_PARTNER", "A_BusinessPartner")["navigation"]
+    assert nav["target_keys"] == ["BusinessPartner", "AddressID"]
+    assert nav["target_entity_sets"] == ["A_BusinessPartnerAddress"]
