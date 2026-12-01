@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  テスト用の手作り V4 EDMX（SAP のファイルではない）。
+  わざと含めているもの:
+  - Schema 2 つ（型の Schema と注釈だけの Schema）
+  - ラベルの書き方 2 通り（外部 Annotations とインライン）と、Common 以外のエイリアス名
+  - Capabilities による EntitySet の可否、Core.Computed による項目の可否
+  - 1 つの EntityType を使う EntitySet 2 つ（SalesOrder / SalesOrderArchive）
+  - ComplexType と EnumType
+  - 同名 Function 2 つ（オーバーロード）と Bound Action
+-->
+<edmx:Edmx xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx" Version="4.0">
+  <edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/Common.xml">
+    <edmx:Include Namespace="com.sap.vocabularies.Common.v1" Alias="SAP__common"/>
+  </edmx:Reference>
+  <edmx:Reference Uri="https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Capabilities.V1.xml">
+    <edmx:Include Namespace="Org.OData.Capabilities.V1" Alias="SAP__capabilities"/>
+  </edmx:Reference>
+  <edmx:Reference Uri="https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Core.V1.xml">
+    <edmx:Include Namespace="Org.OData.Core.V1" Alias="SAP__core"/>
+  </edmx:Reference>
+  <edmx:DataServices>
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="com.example.sales" Alias="SAP__self">
+      <EntityType Name="SalesOrderType">
+        <Key>
+          <PropertyRef Name="SalesOrder"/>
+        </Key>
+        <Property Name="SalesOrder" Type="Edm.String" Nullable="false" MaxLength="10"/>
+        <Property Name="Customer" Type="Edm.String" MaxLength="10">
+          <Annotation Term="SAP__common.Label" String="Sold-to Party"/>
+        </Property>
+        <Property Name="TotalNetAmount" Type="Edm.Decimal" Precision="16" Scale="3">
+          <Annotation Term="SAP__core.Computed"/>
+        </Property>
+        <Property Name="Status" Type="SAP__self.StatusType"/>
+        <Property Name="ShipToAddress" Type="SAP__self.AddressType"/>
+        <Property Name="Tags" Type="Collection(Edm.String)"/>
+        <NavigationProperty Name="_Item" Type="Collection(SAP__self.SalesOrderItemType)" Partner="_SalesOrder"/>
+      </EntityType>
+      <EntityType Name="SalesOrderItemType">
+        <Key>
+          <PropertyRef Name="SalesOrder"/>
+          <PropertyRef Name="SalesOrderItem"/>
+        </Key>
+        <Property Name="SalesOrder" Type="Edm.String" Nullable="false" MaxLength="10"/>
+        <Property Name="SalesOrderItem" Type="Edm.String" Nullable="false" MaxLength="6"/>
+        <Property Name="Material" Type="Edm.String" MaxLength="40"/>
+        <Property Name="OrderQuantity" Type="Edm.Decimal" Precision="15" Scale="3"/>
+        <Property Name="OrderQuantityUnit" Type="Edm.String" MaxLength="3"/>
+        <Property Name="Plant" Type="Edm.String" MaxLength="4"/>
+        <NavigationProperty Name="_SalesOrder" Type="SAP__self.SalesOrderType" Nullable="false" Partner="_Item"/>
+      </EntityType>
+      <ComplexType Name="AddressType">
+        <Property Name="Street" Type="Edm.String" MaxLength="60"/>
+        <Property Name="City" Type="Edm.String" MaxLength="40"/>
+      </ComplexType>
+      <EnumType Name="StatusType">
+        <Member Name="Open" Value="0"/>
+        <Member Name="Closed" Value="1"/>
+      </EnumType>
+      <Function Name="GetPrice">
+        <Parameter Name="Material" Type="Edm.String" Nullable="false"/>
+        <ReturnType Type="Edm.Decimal"/>
+      </Function>
+      <Function Name="GetPrice">
+        <Parameter Name="Material" Type="Edm.String" Nullable="false"/>
+        <Parameter Name="Customer" Type="Edm.String" Nullable="false"/>
+        <ReturnType Type="Edm.Decimal"/>
+      </Function>
+      <Action Name="Approve" IsBound="true">
+        <Parameter Name="_it" Type="SAP__self.SalesOrderType" Nullable="false"/>
+        <Parameter Name="Comment" Type="Edm.String"/>
+        <ReturnType Type="SAP__self.SalesOrderType" Nullable="false"/>
+      </Action>
+      <EntityContainer Name="Container">
+        <EntitySet Name="SalesOrder" EntityType="SAP__self.SalesOrderType">
+          <NavigationPropertyBinding Path="_Item" Target="SalesOrderItem"/>
+        </EntitySet>
+        <EntitySet Name="SalesOrderArchive" EntityType="SAP__self.SalesOrderType"/>
+        <EntitySet Name="SalesOrderItem" EntityType="SAP__self.SalesOrderItemType">
+          <NavigationPropertyBinding Path="_SalesOrder" Target="SalesOrder"/>
+        </EntitySet>
+        <FunctionImport Name="GetPrice" Function="SAP__self.GetPrice"/>
+      </EntityContainer>
+    </Schema>
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="com.example.sales.annotations">
+      <Annotations Target="SAP__self.SalesOrderType">
+        <Annotation Term="SAP__common.Label" String="Sales Order Header"/>
+      </Annotations>
+      <Annotations Target="SAP__self.SalesOrderType/SalesOrder">
+        <Annotation Term="SAP__common.Label" String="Sales Order"/>
+      </Annotations>
+      <Annotations Target="SAP__self.SalesOrderType/Customer">
+        <Annotation Term="SAP__common.Label" String="Customer (external label)"/>
+      </Annotations>
+      <Annotations Target="com.example.sales.SalesOrderItemType/OrderQuantity">
+        <Annotation Term="com.sap.vocabularies.Common.v1.Label">
+          <String>Order Quantity</String>
+        </Annotation>
+      </Annotations>
+      <Annotations Target="SAP__self.Container/SalesOrderArchive">
+        <Annotation Term="SAP__common.Label" String="Archived Sales Orders"/>
+        <Annotation Term="SAP__capabilities.InsertRestrictions">
+          <Record>
+            <PropertyValue Property="Insertable" Bool="false"/>
+          </Record>
+        </Annotation>
+        <Annotation Term="SAP__capabilities.UpdateRestrictions">
+          <Record>
+            <PropertyValue Property="Updatable" Bool="false"/>
+          </Record>
+        </Annotation>
+        <Annotation Term="SAP__capabilities.DeleteRestrictions">
+          <Record>
+            <PropertyValue Property="Deletable" Bool="false"/>
+          </Record>
+        </Annotation>
+      </Annotations>
+      <Annotations Target="SAP__self.StatusType/Open">
+        <Annotation Term="SAP__common.Label" String="Open"/>
+      </Annotations>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>
