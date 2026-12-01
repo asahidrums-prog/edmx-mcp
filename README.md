@@ -5,6 +5,7 @@ AI コーディングエージェントが **必要な部分だけ** を取得�
 
 - OData V4 / V2 の両方に対応
 - エンティティ名・項目名を EDMX と照合してから OData クエリ URL を組み立てるので、名前の捏造を防げる
+- 初めて使う人向けの手順は [docs/guide.html](docs/guide.html)（ブラウザで開く）
 - 仕様は [SPEC.md](SPEC.md)、仕様レビューでの決定は [docs/decisions.md](docs/decisions.md)
 
 ## セットアップ
