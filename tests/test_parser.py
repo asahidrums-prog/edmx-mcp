@@ -164,6 +164,49 @@ def test_v4_duplicate_type_name_keeps_first(caplog: pytest.LogCaptureFixture) ->
     assert "T" in caplog.text
 
 
+def test_v4_deep_path_annotations_do_not_leak_to_entity_set() -> None:
+    """実ファイル（CE_SALESORDER_0001）で見つかった不具合の再発防止。
+
+    "Container/Item/_Config" 宛ての注釈（遷移先の可否）や、NavigationRestrictions の
+    入れ子 Record の値が、Item 自身の可否として貼られてはいけない。
+    """
+    xml = """<edmx:Edmx xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx" Version="4.01">
+      <edmx:DataServices>
+        <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="S" Alias="SAP__self">
+          <EntityType Name="ItemType"><Key><PropertyRef Name="X"/></Key>
+            <Property Name="X" Type="Edm.String"/>
+            <Property Name="Addr" Type="SAP__self.AddrType"/>
+          </EntityType>
+          <ComplexType Name="AddrType"><Property Name="City" Type="Edm.String"/></ComplexType>
+          <EntityContainer Name="Container"><EntitySet Name="Item" EntityType="SAP__self.ItemType"/></EntityContainer>
+          <Annotations Target="SAP__self.Container/Item">
+            <Annotation Term="Org.OData.Capabilities.V1.NavigationRestrictions"><Record>
+              <PropertyValue Property="RestrictedProperties"><Collection><Record>
+                <PropertyValue Property="UpdateRestrictions"><Record>
+                  <PropertyValue Property="Updatable" Bool="false"/>
+                </Record></PropertyValue>
+              </Record></Collection></PropertyValue>
+            </Record></Annotation>
+            <Annotation Term="Org.OData.Capabilities.V1.UpdateRestrictions"><Record>
+              <PropertyValue Property="NonUpdatableProperties"><Collection/></PropertyValue>
+            </Record></Annotation>
+          </Annotations>
+          <Annotations Target="SAP__self.Container/Item/_Config">
+            <Annotation Term="Org.OData.Capabilities.V1.DeleteRestrictions"><Record>
+              <PropertyValue Property="Deletable" Bool="false"/>
+            </Record></Annotation>
+          </Annotations>
+          <Annotations Target="SAP__self.ItemType/Addr/City">
+            <Annotation Term="com.sap.vocabularies.Common.v1.Label" String="City"/>
+          </Annotations>
+        </Schema>
+      </edmx:DataServices>
+    </edmx:Edmx>"""
+    svc = parse_edmx_string(xml, "deep")
+    assert svc.entity_sets["Item"].flags == {"creatable": True, "updatable": True, "deletable": True}
+    assert svc.entity_types["ItemType"].property("Addr").label is None
+
+
 def test_broken_xml_raises_parse_error() -> None:
     with pytest.raises(EdmxParseError):
         parse_edmx_string("<edmx:Edmx Version='4.0'><unclosed>", "broken")

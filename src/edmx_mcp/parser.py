@@ -177,9 +177,13 @@ def _annotation_string(annotation: ET.Element) -> str | None:
 
 def _record_bool(annotation: ET.Element, property_name: str) -> bool | None:
     """<Record><PropertyValue Property="Insertable" Bool="false"/></Record> から値を取る。"""
-    for pv in annotation.iter():
-        if _tag(pv) == "PropertyValue" and pv.get("Property") == property_name:
-            return _annotation_bool(pv)
+    # 直下の Record だけを見る（入れ子の Record の値を拾わないように）
+    for record in annotation:
+        if _tag(record) != "Record":
+            continue
+        for pv in record:
+            if _tag(pv) == "PropertyValue" and pv.get("Property") == property_name:
+                return _annotation_bool(pv)
     return None
 
 
@@ -365,6 +369,10 @@ class _V4Parser:
         qualified_head = _qualify(head, self.aliases)
         head_local = qualified_head.rsplit(".", 1)[-1]
         member = rest.split("/", 1)[0] if rest else None
+        if "/" in rest:
+            # "Container/SalesOrderItem/_VariantConfiguration" のような深いパスは
+            # 遷移先や ComplexType の中身への注釈なので、先頭の名前に貼ってはいけない
+            return
 
         children = [c for c in annotations if _tag(c) == "Annotation"]
 
