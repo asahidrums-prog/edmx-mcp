@@ -1,5 +1,163 @@
+"""server.py のツールのテスト。MCP は起動せず、関数として直接呼ぶ。"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
 from edmx_mcp import server
+from edmx_mcp.repository import Repository
+
+
+@pytest.fixture(autouse=True)
+def use_fixture_repo(tmp_path: Path, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    shutil.copy(fixtures_dir / "v4_sales.edmx", tmp_path / "SALES.edmx")
+    monkeypatch.setattr(server, "_repo", Repository(tmp_path))
+    return tmp_path
 
 
 def test_ping_returns_pong() -> None:
     assert server.ping() == "pong"
+
+
+# ---------------------------------------------------------------- list_services
+
+
+def test_list_services() -> None:
+    result = server.list_services()
+    assert result["services"] == [
+        {"name": "SALES", "odata_version": "4.0", "entity_sets": 3, "file": "SALES.edmx"}
+    ]
+
+
+def test_list_services_shows_errors(use_fixture_repo: Path) -> None:
+    (use_fixture_repo / "BROKEN.edmx").write_text("<html/>")
+    services = {s["name"]: s for s in server.list_services()["services"]}
+    assert "error" in services["BROKEN"]
+
+
+# ---------------------------------------------------------------- get_service_overview
+
+
+def test_service_overview() -> None:
+    result = server.get_service_overview("sales")
+    assert result["service"] == "SALES"
+    archive = next(s for s in result["entity_sets"] if s["name"] == "SalesOrderArchive")
+    assert archive == {
+        "name": "SalesOrderArchive",
+        "entity_type": "SalesOrderType",
+        "label": "Archived Sales Orders",
+        "flags": {"creatable": False, "updatable": False, "deletable": False},
+    }
+    assert result["operations"] == ["Approve", "GetPrice"]
+    assert result["complex_types"] == ["AddressType"]
+    assert result["enum_types"] == ["StatusType"]
+    assert result["total"] == 3
+    assert "truncated" not in result
+
+
+def test_service_overview_pagination() -> None:
+    first = server.get_service_overview("SALES", limit=2)
+    assert len(first["entity_sets"]) == 2
+    assert (first["total"], first["truncated"], first["next_offset"]) == (3, True, 2)
+    rest = server.get_service_overview("SALES", offset=2, limit=2)
+    assert len(rest["entity_sets"]) == 1
+    assert "truncated" not in rest
+
+
+def test_unknown_service_returns_error_with_candidates() -> None:
+    assert server.get_service_overview("SALE") == {"error": "service not found: SALE", "did_you_mean": ["SALES"]}
+
+
+# ---------------------------------------------------------------- get_entity
+
+
+def test_get_entity_with_fields() -> None:
+    result = server.get_entity("SALES", "SalesOrder", fields=["SalesOrder", "customer"])
+    assert result == {
+        "service": "SALES",
+        "entity_type": "SalesOrderType",
+        "entity_sets": ["SalesOrder", "SalesOrderArchive"],
+        "label": "Sales Order Header",
+        "keys": ["SalesOrder"],
+        "properties": [
+            {"name": "SalesOrder", "type": "Edm.String", "max_length": 10, "nullable": False, "label": "Sales Order"},
+            {"name": "Customer", "type": "Edm.String", "max_length": 10, "label": "Sold-to Party"},
+        ],
+        "navigation": [{"name": "_Item", "target": "SalesOrderItemType", "multiplicity": "*"}],
+        "omitted_properties": 4,
+    }
+
+
+def test_get_entity_reports_unknown_fields() -> None:
+    result = server.get_entity("SALES", "SalesOrder", fields=["Custmer"])
+    assert result["unknown_fields"] == [{"field": "Custmer", "did_you_mean": ["Customer"]}]
+
+
+def test_get_entity_flags_only_when_asked() -> None:
+    plain = server.get_entity("SALES", "SalesOrder", fields=["TotalNetAmount"])
+    assert "flags" not in plain["properties"][0]
+    flagged = server.get_entity("SALES", "SalesOrderArchive", fields=["TotalNetAmount"], include_flags=True)
+    assert flagged["properties"][0]["flags"] == {"creatable": False, "updatable": False}
+    assert flagged["entity_set_flags"] == {"creatable": False, "updatable": False, "deletable": False}
+
+
+def test_get_entity_marks_complex_and_enum_types() -> None:
+    props = {p["name"]: p for p in server.get_entity("SALES", "SalesOrderType")["properties"]}
+    assert props["Status"]["type_kind"] == "enum"
+    assert props["ShipToAddress"]["type_kind"] == "complex"
+    assert props["Tags"]["collection"] is True
+
+
+def test_get_entity_paginates_properties() -> None:
+    result = server.get_entity("SALES", "SalesOrder", limit=2)
+    assert [p["name"] for p in result["properties"]] == ["SalesOrder", "Customer"]
+    assert (result["total"], result["truncated"], result["next_offset"]) == (6, True, 2)
+
+
+def test_get_entity_complex_type() -> None:
+    assert server.get_entity("SALES", "AddressType") == {
+        "service": "SALES",
+        "complex_type": "AddressType",
+        "properties": [
+            {"name": "Street", "type": "Edm.String", "max_length": 60},
+            {"name": "City", "type": "Edm.String", "max_length": 40},
+        ],
+    }
+
+
+def test_get_entity_enum_type() -> None:
+    assert server.get_entity("SALES", "StatusType") == {
+        "service": "SALES",
+        "enum_type": "StatusType",
+        "underlying_type": "Edm.Int32",
+        "is_flags": False,
+        "members": [{"name": "Open", "value": "0", "label": "Open"}, {"name": "Closed", "value": "1"}],
+    }
+
+
+def test_get_entity_not_found() -> None:
+    result = server.get_entity("SALES", "SalesOder")
+    assert result["error"] == "entity not found: SalesOder"
+    assert "SalesOrder" in result["did_you_mean"]
+
+
+# ---------------------------------------------------------------- get_navigation
+
+
+def test_get_navigation() -> None:
+    assert server.get_navigation("SALES", "SalesOrderItem") == {
+        "service": "SALES",
+        "entity_type": "SalesOrderItemType",
+        "navigation": [
+            {
+                "name": "_SalesOrder",
+                "target": "SalesOrderType",
+                "multiplicity": "1",
+                "target_keys": ["SalesOrder"],
+                "target_entity_sets": ["SalesOrder", "SalesOrderArchive"],
+            }
+        ],
+    }
