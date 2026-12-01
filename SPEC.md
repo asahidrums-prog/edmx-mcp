@@ -38,13 +38,14 @@ Python 学習コースの自由成果物として作成する。実装は Claude
 | 項目 | 採用 |
 |---|---|
 | 言語 | Python 3.11 以上 |
-| MCP | 公式 Python SDK（`mcp[cli]`）の `FastMCP` |
+| MCP | 公式 Python SDK（`mcp[cli]` 2.x）の `MCPServer`（1.x の `FastMCP` から改名）【変更】 |
 | XML 解析 | 標準ライブラリ `xml.etree.ElementTree` |
 | パッケージ管理 | `uv` |
 | テスト | `pytest` |
 | トランスポート | stdio（Claude Code からローカル起動） |
 
-> MCP Python SDK は更新が速いので、実装前に公式 README で `FastMCP` の import パスと起動方法を確認すること。
+> MCP Python SDK は更新が速いので、実装前に公式 README で import パスと起動方法を確認すること。
+> 【変更】実装時点（2026-12）の SDK は 2.x で、`FastMCP` は `MCPServer` に改名されている（`from mcp.server.mcpserver import MCPServer`）。使い方（`@mcp.tool()`、`mcp.run()`、`mcp dev`）は同じ。
 
 ## 4. ディレクトリ構成
 
@@ -58,7 +59,7 @@ edmx-mcp/
 │   └── API_BUSINESS_PARTNER.edmx
 ├── src/edmx_mcp/
 │   ├── __init__.py
-│   ├── server.py           # FastMCP の定義とツール
+│   ├── server.py           # MCPServer の定義とツール
 │   ├── models.py           # dataclass による内部モデル
 │   ├── parser.py           # EDMX → 内部モデル（V2/V4）
 │   ├── repository.py       # フォルダ読み込み・キャッシュ・名前解決
@@ -67,6 +68,7 @@ edmx-mcp/
     ├── fixtures/           # 手作りの小さな EDMX（V4 用・V2 用）
     ├── test_parser.py
     ├── test_repository.py
+    ├── test_query.py       # 【変更】検索と URL 組み立ての単体テスト
     └── test_tools.py
 ```
 
@@ -248,6 +250,7 @@ class Service:
 ```
 
 - `fields` で絞った場合は、省略したプロパティ数を `omitted_properties` として返す（全体像を AI に伝えるため）
+- 【変更】`fields` に存在しない名前があれば、エラーにせず `unknown_fields`（候補付き）として一緒に返す
 - 【変更】`entity_set` は `entity_sets`（リスト）に変更した（§8）
 - 【変更】プロパティの型が ComplexType / EnumType の場合は `"type_kind": "complex"` / `"enum"` を付ける。AI はその型名で `get_entity` を呼べば中身を見られる
 
@@ -324,7 +327,7 @@ class Service:
 ## 10. 実装上の注意
 
 - **stdio サーバーでは標準出力に何も書かない**（`print` 禁止）。ログは `logging` で標準エラー出力へ
-- 型ヒントと docstring を必ず書く（FastMCP はこれをツールのスキーマ・説明として AI に渡す）
+- 型ヒントと docstring を必ず書く（MCP SDK はこれをツールのスキーマ・説明として AI に渡す）
 - 解析ロジック（parser / repository / query）は MCP に依存させず、純粋な Python として単体テストできるようにする
 
 ## 11. 開発フェーズ

@@ -1,0 +1,305 @@
+<meta charset="utf-8">
+<title>EDMX MCP 利用ガイド</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Noto+Sans+JP:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a beginner-facing reference that people keep open while setting up
+   IDEA a Swiss railway timetable: the stations are the steps from "nothing" to "AI writes correct OData"
+   PICTURE a route line through 5 stations (EDMX → specs → server → AI → correct URL), with the real example travelling along it
+   COLOUR white ground, black ink, signal red for the route and warnings, one grey
+   TYPE Archivo wide 800 for numerals + Noto Sans JP for text
+   LAYOUT title across the top, route picture full width beneath; steps below with big hanging numerals in a left column; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#111111,#f2f2f2);--sub:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#d9d9d9,#2e2e2e);--soft:light-dark(#f4f4f4,#1a1a1a);--red:light-dark(#e4002b,#ff4d6a);--code:light-dark(#111,#191919);--codeink:#f2f2f2}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.75 "Noto Sans JP",system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font:800 clamp(32px,5vw,50px)/1.15 "Noto Sans JP",sans-serif;letter-spacing:-.02em;margin:0 0 12px}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.3;margin:0 0 8px;font-weight:800;letter-spacing:-.01em}
+h3{font-size:18px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:18px;max-width:62ch}
+.top{border-top:8px solid var(--ink)}
+.sec{border-top:2px solid var(--ink)}
+.sec>.wrap>p.intro{color:var(--sub);margin-bottom:24px}
+a{color:var(--red)}
+code{font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.cb{position:relative;margin:10px 0 16px}
+.cb pre{background:var(--code);color:var(--codeink);margin:0;padding:14px 16px;padding-right:72px;border-radius:4px;overflow-x:auto;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.cb button{position:absolute;top:8px;right:8px;font:600 13px "Noto Sans JP",sans-serif;background:#fff;color:#111;border:0;border-radius:3px;padding:6px 10px;min-height:32px;cursor:pointer}
+.cb button:focus-visible{outline:3px solid var(--red)}
+.cb .lbl{font-size:13px;color:var(--sub);margin-bottom:4px}
+/* route picture */
+.route{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:28px;position:relative}
+.route::before{content:"";position:absolute;left:10%;right:10%;top:22px;height:6px;background:var(--red)}
+.stop{position:relative;text-align:center;padding:0 6px}
+.dot{width:50px;height:50px;border-radius:50%;background:var(--bg);border:6px solid var(--red);margin:0 auto 10px;display:grid;place-items:center;font:800 18px "Archivo",sans-serif;font-stretch:112%}
+.stop b{display:block;font-size:15px;line-height:1.4}
+.stop span{display:block;font-size:13px;color:var(--sub);line-height:1.5;margin-top:4px}
+.stop code{font-size:12px}
+.last .dot{background:var(--red);color:#fff}
+/* steps */
+.step{display:grid;grid-template-columns:120px minmax(0,1fr);gap:24px;padding-block:28px;border-top:1px solid var(--line)}
+.step:first-of-type{border-top:0}
+.num{font:800 76px/0.9 "Archivo",sans-serif;font-stretch:112%;color:var(--red)}
+.num small{display:block;font:600 13px/1.4 "Noto Sans JP",sans-serif;color:var(--sub);margin-top:8px}
+.note{border-left:4px solid var(--red);padding:8px 14px;background:var(--soft);margin:12px 0;max-width:76ch}
+.note p:last-child{margin:0}
+ol.clicks{padding-left:1.4em;margin:6px 0 12px}
+ol.clicks li{margin:4px 0}
+.ok{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin:14px 0}
+.ok div{border:1px solid var(--line);padding:12px 14px;border-radius:4px}
+.ok b{display:block}
+/* chat demo */
+.chat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+.turn{border:1px solid var(--line);border-radius:4px;padding:12px 14px;margin-bottom:10px;font-size:15px}
+.turn .who{font-size:12px;font-weight:800;color:var(--sub);display:block;margin-bottom:2px}
+.turn.you{background:var(--soft)}
+.turn.tool{border-left:4px solid var(--red)}
+.turn.tool code{background:none;padding:0}
+.turn pre{margin:6px 0 0;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+/* tables */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--sub);font-weight:600;border-bottom:2px solid var(--ink)}
+td:first-child{white-space:nowrap;font-weight:600}
+details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+footer{color:var(--sub);font-size:14px}
+@media(max-width:760px){.route{grid-template-columns:minmax(0,1fr);gap:14px}.route::before{left:22px;right:auto;top:10px;bottom:10px;width:6px;height:auto}.stop{display:grid;grid-template-columns:50px minmax(0,1fr);gap:14px;text-align:left;align-items:center;padding:0}.dot{margin:0}.chat{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.step{grid-template-columns:minmax(0,1fr);gap:4px}.num{font-size:56px}.num small{display:inline;margin-left:10px}table{font-size:13px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;white-space:normal}.stack td::before{content:attr(data-l);color:var(--sub);font-weight:400;flex:none}}
+</style>
+
+<header class="band top">
+<div class="wrap">
+<h1>EDMX MCP 利用ガイド</h1>
+<p class="lead">SAP の API 仕様ファイル（EDMX）を AI に「辞書」として持たせる道具です。AI が OData のコードを書くとき、エンティティ名や項目名を推測で作らず、実在する名前を確かめてから書くようになります。このページの手順どおりに進めれば、初めての人でも 30 分ほどで使い始められます。</p>
+<div class="route" aria-label="全体の流れ">
+<div class="stop"><div class="dot">1</div><div><b>EDMX を入手</b><span>SAP Business Accelerator Hub からダウンロード</span></div></div>
+<div class="stop"><div class="dot">2</div><div><b><code>specs/</code> に置く</b><span>ファイル名がサービス名になる</span></div></div>
+<div class="stop"><div class="dot">3</div><div><b>サーバーが解析</b><span>必要な部分だけを返す</span></div></div>
+<div class="stop"><div class="dot">4</div><div><b>AI が問い合わせる</b><span>Claude Code などが自動で使う</span></div></div>
+<div class="stop last"><div class="dot">✓</div><div><b>正しい URL・コード</b><span>存在しない名前は候補付きで止まる</span></div></div>
+</div>
+</div>
+</header>
+
+<section class="band sec" id="why">
+<div class="wrap">
+<h2>なぜ必要か</h2>
+<p>SAP 標準 API の EDMX は、1 ファイルで数百 KB から数 MB あります。そのまま AI に読ませると記憶（コンテキスト）を圧迫し、読ませなければ AI は <code>A_BusinesPartner</code> のような「それらしい名前」を作ってしまいます。このサーバーは EDMX を先に解析しておき、AI が聞いたことにだけ短く答えます。</p>
+<div class="ok">
+<div><b>名前の捏造を防ぐ</b>URL を作る前に、項目名を EDMX と照合します。</div>
+<div><b>必要な部分だけ</b>「この項目のキーと型だけ」のように絞って返します。</div>
+<div><b>V4 と V2 の両方</b>新しい CE_ 系（V4）も、従来の API_ 系（V2）も読めます。</div>
+<div><b>読み取り専用</b>ファイルを読むだけで、SAP システムには接続しません。</div>
+</div>
+</div>
+</section>
+
+<section class="band sec" id="setup">
+<div class="wrap">
+<h2>はじめての準備</h2>
+<p class="intro">上から順に進めてください。各手順の最後に「確認」があります。確認が通らないときは、ページ下の「困ったとき」を見てください。</p>
+
+<div class="step">
+<div class="num">1<small>必要なもの</small></div>
+<div>
+<p>次の 4 つを用意します。すでに入っているものは飛ばして構いません。</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>もの</th><th>用途</th><th>入れ方</th></tr></thead>
+<tbody>
+<tr><td data-l="もの">uv</td><td data-l="用途">Python とライブラリをまとめて管理する道具</td><td data-l="入れ方">下のコマンド</td></tr>
+<tr><td data-l="もの">git</td><td data-l="用途">このリポジトリを取ってくる</td><td data-l="入れ方">Mac は <code>xcode-select --install</code>、Windows は git-scm.com</td></tr>
+<tr><td data-l="もの">Claude Code</td><td data-l="用途">このサーバーを使う AI</td><td data-l="入れ方">docs.claude.com の案内に従う</td></tr>
+<tr><td data-l="もの">SAP アカウント</td><td data-l="用途">EDMX のダウンロード</td><td data-l="入れ方">api.sap.com で無料登録</td></tr>
+</tbody></table></div>
+<div class="cb"><div class="lbl">Mac / Linux：uv を入れる</div><pre>curl -LsSf https://astral.sh/uv/install.sh | sh</pre><button type="button">コピー</button></div>
+<div class="cb"><div class="lbl">Windows（PowerShell）：uv を入れる</div><pre>powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"</pre><button type="button">コピー</button></div>
+<p><b>確認</b>　ターミナルを開き直して <code>uv --version</code> を実行し、バージョンが表示されれば OK です。Python は uv が自動で用意するので、別に入れる必要はありません。</p>
+</div>
+</div>
+
+<div class="step">
+<div class="num">2<small>取ってくる</small></div>
+<div>
+<p>リポジトリを取ってきて、必要なライブラリを入れます。場所はどこでも構いませんが、後で<b>このフォルダの絶対パス</b>を使うので覚えておいてください。</p>
+<div class="cb"><pre>git clone https://github.com/asahidrums-prog/edmx-mcp.git
+cd edmx-mcp
+uv sync
+pwd</pre><button type="button">コピー</button></div>
+<p><b>確認</b>　<code>uv run pytest</code> を実行し、最後に <code>passed</code> と出れば OK です。<code>pwd</code> が表示したパス（例 <code>/Users/taro/work/edmx-mcp</code>）をメモしておきます。Windows では <code>cd</code> だけ打つと表示されます。</p>
+</div>
+</div>
+
+<div class="step">
+<div class="num">3<small>EDMX を入手</small></div>
+<div>
+<p>使いたい API の EDMX を SAP Business Accelerator Hub からダウンロードします。例として Business Partner（V2）と Sales Order（V4）を挙げます。</p>
+<ol class="clicks">
+<li><a href="https://api.sap.com/">api.sap.com</a> を開き、右上からログインする</li>
+<li>検索欄に <code>Business Partner</code> などと入れ、API を開く（S/4HANA Cloud の「API_BUSINESS_PARTNER」など）</li>
+<li>API のページで <b>API Specification</b> の欄を探し、<b>EDMX</b> をダウンロードする</li>
+<li>ダウンロードしたファイルを <b>API名.edmx</b> に名前を変える（例 <code>API_BUSINESS_PARTNER.edmx</code>）</li>
+</ol>
+<div class="note"><p><b>ファイル名がそのままサービス名になります。</b>AI は「API_BUSINESS_PARTNER の…」と名前で指定するので、分かりやすい名前にしてください。拡張子は <code>.edmx</code> か <code>.xml</code> です。</p></div>
+<p>API 名のおおまかな見分け方：<code>CE_</code> で始まるものは新しい V4、<code>API_</code> で始まるものは多くが V2 です。どちらでも使えます。</p>
+</div>
+</div>
+
+<div class="step">
+<div class="num">4<small>置く</small></div>
+<div>
+<p>ダウンロードしたファイルを、リポジトリの中の <code>specs/</code> フォルダに入れます。</p>
+<div class="cb"><pre>edmx-mcp/
+└── specs/
+    ├── API_BUSINESS_PARTNER.edmx
+    └── CE_SALESORDER_0001.edmx</pre><button type="button">コピー</button></div>
+<div class="note"><p><b>EDMX は Git にコミットしないでください。</b>SAP の EDMX は再配布できません。<code>specs/</code> は最初から Git の管理外にしてあるので、普通に置くだけで大丈夫です。</p></div>
+<p>ファイルを差し替えたり追加したりしても、サーバーの再起動は要りません。次に AI が問い合わせたときに自動で読み直します。</p>
+</div>
+</div>
+
+<div class="step">
+<div class="num">5<small>登録</small></div>
+<div>
+<p>Claude Code に「このサーバーを使ってよい」と登録します。<code>/絶対パス/edmx-mcp</code> の部分を、手順 2 でメモしたパスに置き換えてから実行してください（2 か所あります）。</p>
+<div class="cb"><div class="lbl">自分だけで使う</div><pre>claude mcp add -e EDMX_DIR=/絶対パス/edmx-mcp/specs edmx-spec -- uv --directory /絶対パス/edmx-mcp run python -m edmx_mcp.server</pre><button type="button">コピー</button></div>
+<p><b>確認</b>　<code>claude mcp list</code> を実行し、<code>edmx-spec</code> の行に <code>✓ Connected</code> と出れば成功です。Claude Code の画面の中で <code>/mcp</code> と打っても状態を見られます。</p>
+<h3>チームのプロジェクトで使う場合</h3>
+<p>アプリのリポジトリに <code>.mcp.json</code> を置くと、そのリポジトリで Claude Code を開いた全員が同じ設定を使えます。人によってパスが違うので、パスは各自の環境変数 <code>EDMX_MCP_HOME</code> から読む形にしておきます。</p>
+<div class="cb"><div class="lbl">アプリ側リポジトリの .mcp.json</div><pre>{
+  "mcpServers": {
+    "edmx-spec": {
+      "command": "uv",
+      "args": ["--directory", "${EDMX_MCP_HOME}", "run", "python", "-m", "edmx_mcp.server"],
+      "env": { "EDMX_DIR": "${EDMX_MCP_HOME}/specs" }
+    }
+  }
+}</pre><button type="button">コピー</button></div>
+<p>各メンバーはシェルの設定（<code>~/.zshrc</code> など）に <code>export EDMX_MCP_HOME=/自分の/edmx-mcp</code> を書き足します。初めて開いたときに Claude Code が「このサーバーを使うか」を聞いてくるので、許可してください。</p>
+</div>
+</div>
+
+<div class="step">
+<div class="num">6<small>使う</small></div>
+<div>
+<p>あとは Claude Code に普通に頼むだけです。AI が自分で必要なツールを選んで呼び出します。最初のうちは「edmx-spec で確かめて」と一言添えると確実です。</p>
+<div class="cb"><div class="lbl">頼み方の例</div><pre>edmx-spec で確かめてから、CE_SALESORDER_0001 で
+受注先が 17100001 の受注を新しい順に 10 件、明細の品目も一緒に取る URL を作って</pre><button type="button">コピー</button></div>
+<div class="cb"><pre>API_BUSINESS_PARTNER の取引先と住所を取る CAP の外部サービス呼び出しを書いて。
+項目名は edmx-spec で実在を確認すること</pre><button type="button">コピー</button></div>
+<p>毎回書くのが面倒なら、アプリ側リポジトリの <code>CLAUDE.md</code> に次の 1 行を入れておくと、AI が常にこの手順を守ります。</p>
+<div class="cb"><pre>SAP OData のエンティティ名・項目名は推測せず、必ず edmx-spec MCP で実在を確認してから使うこと。</pre><button type="button">コピー</button></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band sec" id="demo">
+<div class="wrap">
+<h2>実際のやり取り</h2>
+<p class="intro">実ファイル（CE_SALESORDER_0001）で動かしたときの流れです。間違った名前は URL にならず、正しい候補が返ってくるのがポイントです。</p>
+<div class="chat">
+<div>
+<div class="turn you"><span class="who">あなた</span>受注先で絞り込んで、明細の品目も取る URL を作って</div>
+<div class="turn tool"><span class="who">AI → search</span><code>keyword: "sold-to"</code><pre>SoldToParty（ラベル: Sold-to Party）</pre></div>
+<div class="turn tool"><span class="who">AI → build_odata_query（1 回目）</span><code>select: ["SoldToPaty"], expand: ["_Items"]</code><pre>error: unknown fields
+SoldToPaty → 候補 SoldToParty
+_Items     → 候補 _Item</pre></div>
+</div>
+<div>
+<div class="turn tool"><span class="who">AI → search</span><code>keyword: "product", service: "CE_SALESORDER_0001"</code><pre>Product（SalesOrderItem_Type の項目、ラベル: Product）</pre></div>
+<div class="turn tool"><span class="who">AI → build_odata_query（直した 2 回目）</span><pre>/SalesOrder?$select=SalesOrder,SoldToParty
+&amp;$filter=SoldToParty%20eq%20'17100001'
+&amp;$expand=_Item($select=SalesOrderItem,Product)
+&amp;$orderby=SalesOrder%20desc&amp;$top=10&amp;$count=true</pre><p style="margin:6px 0 0;font-size:13px">（見やすいように改行しています。<code>%20</code> は空白です）</p></div>
+<div class="turn"><span class="who">AI</span>この URL で取得できます。この API では明細の品目は <code>Material</code> ではなく <code>Product</code> という項目名です。</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band sec" id="tools">
+<div class="wrap">
+<h2>7 つのツール</h2>
+<p class="intro">普段は AI が選ぶので覚える必要はありません。おすすめの順番は「list_services → search か get_service_overview → get_entity → build_odata_query」です。名前は大文字小文字を区別しません。</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>ツール</th><th>何がわかるか</th><th>主な入力</th></tr></thead>
+<tbody>
+<tr><td data-l="ツール">list_services</td><td data-l="内容">読み込めるサービスの一覧と、V4 / V2 の区別、EntitySet の数。壊れたファイルはエラー付きで並ぶ</td><td data-l="入力">なし</td></tr>
+<tr><td data-l="ツール">get_service_overview</td><td data-l="内容">EntitySet の一覧、ラベル、登録・更新・削除ができるか、操作名の一覧</td><td data-l="入力">service、offset、limit</td></tr>
+<tr><td data-l="ツール">search</td><td data-l="内容">名前とラベルから、エンティティ・項目・操作を探す。完全一致ほど上位</td><td data-l="入力">keyword、service（省略で全部）</td></tr>
+<tr><td data-l="ツール">get_entity</td><td data-l="内容">キー、項目（型・桁数・ラベル）、ナビゲーション。ComplexType や EnumType の中身も見られる</td><td data-l="入力">service、entity、fields、include_flags</td></tr>
+<tr><td data-l="ツール">get_navigation</td><td data-l="内容">ナビゲーションの遷移先、1 件か複数か、遷移先のキー</td><td data-l="入力">service、entity</td></tr>
+<tr><td data-l="ツール">get_operation</td><td data-l="内容">Action / Function / FunctionImport の HTTP メソッド、パラメータ、戻り値</td><td data-l="入力">service、name</td></tr>
+<tr><td data-l="ツール">build_odata_query</td><td data-l="内容">項目名を照合してから $select・$filter・$expand などを含む URL を作る</td><td data-l="入力">service、entity_set、select、filter、expand、orderby、top、skip、count</td></tr>
+</tbody></table></div>
+<h3>V4 と V2 で自動的に変わるところ</h3>
+<p>件数の取得は、V4 では <code>$count=true</code>、V2 では <code>$inlinecount=allpages</code> になります。<code>$expand</code> の中に <code>$select</code> や <code>$filter</code> を書けるのは V4 だけで、そのときは展開先の項目名も照合します。</p>
+</div>
+</section>
+
+<section class="band sec" id="trouble">
+<div class="wrap">
+<h2>困ったとき</h2>
+<p class="intro">よくあるつまずきと直し方です。</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>症状</th><th>原因</th><th>直し方</th></tr></thead>
+<tbody>
+<tr><td data-l="症状">mcp list で Failed</td><td data-l="原因">パスの書き間違い、または uv が見つからない</td><td data-l="直し方"><code>claude mcp remove edmx-spec</code> で消して、絶対パスを確かめて登録し直す</td></tr>
+<tr><td data-l="症状">list_services が空</td><td data-l="原因">EDMX_DIR が指すフォルダにファイルがない</td><td data-l="直し方">登録時の <code>EDMX_DIR=…/specs</code> と、実際の置き場所が同じか確かめる</td></tr>
+<tr><td data-l="症状">invalid XML と出る</td><td data-l="原因">ダウンロードに失敗し、ログイン画面の HTML が保存された</td><td data-l="直し方">ログインした状態でダウンロードし直す。中身が <code>&lt;edmx:Edmx</code> で始まるか確認</td></tr>
+<tr><td data-l="症状">service not found</td><td data-l="原因">ファイル名とサービス名が違う</td><td data-l="直し方">返ってきた did_you_mean の候補を使う。名前はファイル名（拡張子なし）</td></tr>
+<tr><td data-l="症状">同名の警告</td><td data-l="原因"><code>.edmx</code> と <code>.xml</code> が両方ある</td><td data-l="直し方"><code>.edmx</code> が優先される。不要な方を消す</td></tr>
+<tr><td data-l="症状">AI がツールを使わない</td><td data-l="原因">AI が自分で答えられると判断した</td><td data-l="直し方">頼むときに「edmx-spec で確かめて」と書く、または CLAUDE.md に 1 行入れる</td></tr>
+</tbody></table></div>
+<h3>動きを目で確かめたいとき</h3>
+<p>MCP Inspector を使うと、ブラウザの画面からツールを 1 つずつ試せます。リポジトリのフォルダで次を実行すると、ブラウザが開きます。</p>
+<div class="cb"><pre>EDMX_DIR=./specs uv run mcp dev src/edmx_mcp/server.py</pre><button type="button">コピー</button></div>
+</div>
+</section>
+
+<section class="band sec" id="faq">
+<div class="wrap">
+<h2>よくある質問</h2>
+<details><summary>SAP のシステムにつながっていなくても使えますか</summary><p>使えます。このサーバーは EDMX ファイルを読むだけで、SAP のシステムには一切接続しません。作った URL を実際に呼ぶのは、あなたのアプリの役目です。</p></details>
+<details><summary>返ってくる URL はそのまま使えますか</summary><p>サービスのルート（例 <code>/sap/opu/odata4/…/</code>）からの相対 URL です。前にサービスのベース URL を付けて使ってください。$filter の中身は、項目名だけを簡易的に照合しています。値の書き方や型の正しさまでは検証しません。</p></details>
+<details><summary>ラベルが出ない項目があります</summary><p>元の EDMX にラベルが書かれていない項目です。今回の実ファイルでは、Business Partner で 1,129 項目中 14、Sales Order で 486 項目中 14 がこれに当たりました。</p></details>
+<details><summary>ファイルを更新したら再起動が必要ですか</summary><p>不要です。ファイルの更新日時を見て、変わっていれば次の呼び出しで読み直します。</p></details>
+<details><summary>他の AI ツールでも使えますか</summary><p>MCP に対応したツール（Claude Desktop、Cursor、VS Code など）なら使えます。各ツールの MCP 設定に、手順 5 と同じコマンドと <code>EDMX_DIR</code> を書いてください。</p></details>
+</div>
+</section>
+
+<footer class="band sec">
+<div class="wrap">
+<p>リポジトリ：<a href="https://github.com/asahidrums-prog/edmx-mcp">github.com/asahidrums-prog/edmx-mcp</a>　／　詳しい仕様は SPEC.md、決定の記録は docs/decisions.md を参照してください。</p>
+</div>
+</footer>
+
+<script>
+{
+  document.querySelectorAll('.cb').forEach(cb => {
+    const btn = cb.querySelector('button');
+    const pre = cb.querySelector('pre');
+    btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent);
+        btn.textContent = 'コピーしました';
+      } catch (e) {
+        const r = document.createRange();
+        r.selectNodeContents(pre);
+        const s = getSelection();
+        s.removeAllRanges();
+        s.addRange(r);
+        btn.textContent = '選択しました';
+      }
+      setTimeout(() => { btn.textContent = 'コピー'; }, 1600);
+    });
+  });
+}
+</script>

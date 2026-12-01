@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  テスト用の手作り V2 EDMX（SAP のファイルではない）。
+  - ナビゲーションは Association の End から遷移先と多重度を解決する
+  - ラベルと可否は sap:label / sap:creatable などの SAP 独自属性
+  - 操作は FunctionImport（m:HttpMethod）
+-->
+<edmx:Edmx xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx"
+           xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata"
+           xmlns:sap="http://www.sap.com/Protocols/SAPData" Version="1.0">
+  <edmx:DataServices m:DataServiceVersion="2.0">
+    <Schema xmlns="http://schemas.microsoft.com/ado/2008/09/edm" Namespace="API_BUSINESS_PARTNER" xml:lang="en" sap:schema-version="1">
+      <EntityType Name="A_BusinessPartnerType" sap:label="Business Partner" sap:content-version="1">
+        <Key>
+          <PropertyRef Name="BusinessPartner"/>
+        </Key>
+        <Property Name="BusinessPartner" Type="Edm.String" Nullable="false" MaxLength="10" sap:display-format="UpperCase" sap:label="Business Partner"/>
+        <Property Name="BusinessPartnerFullName" Type="Edm.String" MaxLength="81" sap:label="Full Name" sap:creatable="false" sap:updatable="false"/>
+        <Property Name="CreationDate" Type="Edm.DateTime" Precision="0" sap:label="Created On" sap:filterable="false"/>
+        <NavigationProperty Name="to_BusinessPartnerAddress" Relationship="API_BUSINESS_PARTNER.assoc_PartnerAddress" FromRole="FromRole_assoc_PartnerAddress" ToRole="ToRole_assoc_PartnerAddress"/>
+      </EntityType>
+      <EntityType Name="A_BusinessPartnerAddressType" sap:label="Business Partner Address" sap:content-version="1">
+        <Key>
+          <PropertyRef Name="BusinessPartner"/>
+          <PropertyRef Name="AddressID"/>
+        </Key>
+        <Property Name="BusinessPartner" Type="Edm.String" Nullable="false" MaxLength="10" sap:label="Business Partner"/>
+        <Property Name="AddressID" Type="Edm.String" Nullable="false" MaxLength="10" sap:label="Address Number"/>
+        <Property Name="CityName" Type="Edm.String" MaxLength="40" sap:label="City"/>
+        <NavigationProperty Name="to_BusinessPartner" Relationship="API_BUSINESS_PARTNER.assoc_AddressPartner" FromRole="FromRole_assoc_AddressPartner" ToRole="ToRole_assoc_AddressPartner"/>
+      </EntityType>
+      <ComplexType Name="FunctionResult">
+        <Property Name="Success" Type="Edm.Boolean" sap:label="Indicator"/>
+      </ComplexType>
+      <Association Name="assoc_PartnerAddress" sap:content-version="1">
+        <End Type="API_BUSINESS_PARTNER.A_BusinessPartnerType" Multiplicity="1" Role="FromRole_assoc_PartnerAddress"/>
+        <End Type="API_BUSINESS_PARTNER.A_BusinessPartnerAddressType" Multiplicity="*" Role="ToRole_assoc_PartnerAddress"/>
+      </Association>
+      <Association Name="assoc_AddressPartner" sap:content-version="1">
+        <End Type="API_BUSINESS_PARTNER.A_BusinessPartnerAddressType" Multiplicity="*" Role="FromRole_assoc_AddressPartner"/>
+        <End Type="API_BUSINESS_PARTNER.A_BusinessPartnerType" Multiplicity="1" Role="ToRole_assoc_AddressPartner"/>
+      </Association>
+      <EntityContainer Name="API_BUSINESS_PARTNER_Entities" m:IsDefaultEntityContainer="true">
+        <EntitySet Name="A_BusinessPartner" EntityType="API_BUSINESS_PARTNER.A_BusinessPartnerType" sap:content-version="1"/>
+        <EntitySet Name="A_BusinessPartnerAddress" EntityType="API_BUSINESS_PARTNER.A_BusinessPartnerAddressType" sap:label="Addresses" sap:creatable="false" sap:deletable="false" sap:content-version="1"/>
+        <AssociationSet Name="assoc_PartnerAddress" Association="API_BUSINESS_PARTNER.assoc_PartnerAddress">
+          <End EntitySet="A_BusinessPartner" Role="FromRole_assoc_PartnerAddress"/>
+          <End EntitySet="A_BusinessPartnerAddress" Role="ToRole_assoc_PartnerAddress"/>
+        </AssociationSet>
+        <FunctionImport Name="ReleaseBusinessPartner" ReturnType="API_BUSINESS_PARTNER.FunctionResult" m:HttpMethod="POST" sap:action-for="API_BUSINESS_PARTNER.A_BusinessPartnerType">
+          <Parameter Name="BusinessPartner" Type="Edm.String" Mode="In" MaxLength="10" sap:label="Business Partner"/>
+        </FunctionImport>
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>
