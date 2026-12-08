@@ -53,7 +53,7 @@ EDMX_DIR=./specs uv run mcp dev src/edmx_mcp/server.py
 | `get_service_overview` | EntitySet と型・ラベル・登録/更新/削除の可否、操作名の一覧 |
 | `search` | 名前とラベルからエンティティ・項目・操作を探す |
 | `get_entity` | キー・項目・ナビゲーション（`fields` で必要な項目だけ）。ComplexType / EnumType も可 |
-| `get_navigation` | ナビゲーションの遷移先・多重度・遷移先のキー |
+| `get_navigation` | ナビゲーションの遷移先・多重度・遷移先のキー（`names` で必要なものだけ） |
 | `get_operation` | Action / Function / FunctionImport の HTTP メソッド・パラメータ・戻り値 |
 | `build_odata_query` | 項目名を検証したうえで `$select` `$filter` `$expand` などを含む相対 URL を作る |
 

@@ -235,7 +235,7 @@ _Items     → 候補 _Item</pre></div>
 <tr><td data-l="ツール">get_service_overview</td><td data-l="内容">EntitySet の一覧、ラベル、登録・更新・削除ができるか、操作名の一覧</td><td data-l="入力">service、offset、limit</td></tr>
 <tr><td data-l="ツール">search</td><td data-l="内容">名前とラベルから、エンティティ・項目・操作を探す。完全一致ほど上位</td><td data-l="入力">keyword、service（省略で全部）</td></tr>
 <tr><td data-l="ツール">get_entity</td><td data-l="内容">キー、項目（型・桁数・ラベル）、ナビゲーション。ComplexType や EnumType の中身も見られる</td><td data-l="入力">service、entity、fields、include_flags</td></tr>
-<tr><td data-l="ツール">get_navigation</td><td data-l="内容">ナビゲーションの遷移先、1 件か複数か、遷移先のキー</td><td data-l="入力">service、entity</td></tr>
+<tr><td data-l="ツール">get_navigation</td><td data-l="内容">ナビゲーションの遷移先、1 件か複数か、遷移先のキー</td><td data-l="入力">service、entity、names（必要なナビゲーションだけ）</td></tr>
 <tr><td data-l="ツール">get_operation</td><td data-l="内容">Action / Function / FunctionImport の HTTP メソッド、パラメータ、戻り値</td><td data-l="入力">service、name</td></tr>
 <tr><td data-l="ツール">build_odata_query</td><td data-l="内容">項目名を照合してから $select・$filter・$expand などを含む URL を作る</td><td data-l="入力">service、entity_set、select、filter、expand、orderby、top、skip、count</td></tr>
 </tbody></table></div>

@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import functools
+import inspect
+import json
 import logging
 from collections.abc import Callable
 from typing import Any, ParamSpec
@@ -65,6 +67,25 @@ def tool_errors(fn: Callable[P, dict[str, Any]]) -> Callable[P, dict[str, Any]]:
             return {"error": f"internal error: {type(e).__name__}: {e}"}
 
     return wrapper
+
+
+def tool(fn: Callable[P, dict[str, Any]]) -> Callable[P, dict[str, Any]]:
+    """関数を MCP のツールとして登録する。
+
+    AI には字下げなしの JSON 文字列 1 つだけを返す（SDK 既定の字下げ付き JSON と
+    structuredContent の二重送信をやめ、読む量を減らすため）。
+    Python から呼んだときは dict のまま返すので、テストはそのまま書ける。
+    """
+    safe = tool_errors(fn)
+
+    def as_json(*args: P.args, **kwargs: P.kwargs) -> str:
+        return json.dumps(safe(*args, **kwargs), ensure_ascii=False, separators=(",", ":"))
+
+    as_json.__name__ = fn.__name__
+    as_json.__doc__ = fn.__doc__
+    as_json.__signature__ = inspect.signature(fn, eval_str=True).replace(return_annotation=str)  # type: ignore[attr-defined]
+    mcp.tool(annotations=READ_ONLY, structured_output=False)(as_json)
+    return safe
 
 
 # ============================================================ 出力の組み立て
@@ -135,8 +156,7 @@ def ping() -> str:
     return "pong"
 
 
-@mcp.tool(annotations=READ_ONLY)
-@tool_errors
+@tool
 def list_services() -> dict[str, Any]:
     """読み込める OData サービスの一覧を返す。最初に呼んで、他のツールに渡すサービス名を知るために使う。
 
@@ -162,8 +182,7 @@ def list_services() -> dict[str, Any]:
     return result
 
 
-@mcp.tool(annotations=READ_ONLY)
-@tool_errors
+@tool
 def get_service_overview(service: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
     """サービスの全体像を返す（項目の詳細は含めない）。どんなエンティティがあるかを知りたいときに使う。
 
@@ -192,8 +211,7 @@ def get_service_overview(service: str, offset: int = 0, limit: int = 100) -> dic
     }
 
 
-@mcp.tool(annotations=READ_ONLY)
-@tool_errors
+@tool
 def get_entity(
     service: str,
     entity: str,
@@ -228,30 +246,45 @@ def get_entity(
     return _entity_dict(svc, et, resolved.entity_sets, fields, include_flags, offset, limit)
 
 
-@mcp.tool(annotations=READ_ONLY)
-@tool_errors
-def get_navigation(service: str, entity: str) -> dict[str, Any]:
+@tool
+def get_navigation(service: str, entity: str, names: list[str] | None = None) -> dict[str, Any]:
     """エンティティから辿れるナビゲーション（関連）を返す。$expand や関連先の取得を書くときに使う。
 
     ナビゲーション名、遷移先の型、多重度（"1" / "0..1" / "*"）、遷移先のキー、遷移先の EntitySet を返す。
+    names にナビゲーション名を渡すとそれだけ返す（数十個あるエンティティでは指定すると軽い）。
+    名前は get_entity の navigation で分かる。見つからない名前は unknown_navigation に候補付きで返す。
     """
     repo = get_repo()
     svc = repo.get_service(service)
     resolved = repo.resolve_entity(svc, entity)
     owner = svc.structured_type(resolved.type_name)
+    all_navs = list(owner.navigation) if owner is not None else []
+    unknown: list[dict[str, Any]] = []
+    if names is not None:
+        by_name = {n.name: n for n in all_navs}
+        picked = []
+        for name in names:
+            hit = find_ci(list(by_name), name)
+            if hit is None:
+                unknown.append({"navigation": name, "did_you_mean": close_matches(name, list(by_name))})
+            elif by_name[hit] not in picked:
+                picked.append(by_name[hit])
+        all_navs = picked
     navs = []
-    for n in owner.navigation if owner is not None else []:
+    for n in all_navs:
         item: dict[str, Any] = n.to_dict()
         target = svc.entity_types.get(n.target_type)
         if target is not None:
             item["target_keys"] = target.keys
             item["target_entity_sets"] = svc.entity_sets_for_type(target.name)
         navs.append(item)
-    return {"service": svc.name, "entity_type": resolved.type_name, "navigation": navs}
+    result: dict[str, Any] = {"service": svc.name, "entity_type": resolved.type_name, "navigation": navs}
+    if unknown:
+        result["unknown_navigation"] = unknown
+    return result
 
 
-@mcp.tool(annotations=READ_ONLY)
-@tool_errors
+@tool
 def search(keyword: str, service: str | None = None, limit: int = 20) -> dict[str, Any]:
     """キーワードでエンティティ・項目・ナビゲーション・操作を探す。正確な名前が分からないときに最初に使う。
 
@@ -268,8 +301,7 @@ def search(keyword: str, service: str | None = None, limit: int = 20) -> dict[st
     return result
 
 
-@mcp.tool(annotations=READ_ONLY)
-@tool_errors
+@tool
 def get_operation(service: str, name: str) -> dict[str, Any]:
     """操作（V4 の Action / Function、V2 の FunctionImport）の呼び方を返す。
 
@@ -296,8 +328,7 @@ def get_operation(service: str, name: str) -> dict[str, Any]:
     return {"service": svc.name, "name": ops[0].name, "variants": variants}
 
 
-@mcp.tool(annotations=READ_ONLY)
-@tool_errors
+@tool
 def build_odata_query(
     service: str,
     entity_set: str,

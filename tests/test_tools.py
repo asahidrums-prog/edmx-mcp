@@ -272,3 +272,25 @@ def test_build_odata_query_tool_ambiguous_entity_set() -> None:
         "error": "entity set not found: SalesOrderType",
         "did_you_mean": ["SalesOrder", "SalesOrderArchive"],
     }
+
+
+# ---------------------------------------------------------------- 読む量を減らす工夫
+
+
+def test_get_navigation_filtered_by_names() -> None:
+    result = server.get_navigation("SALES", "SalesOrderItem", names=["_salesorder", "_SalesOrdr"])
+    assert [n["name"] for n in result["navigation"]] == ["_SalesOrder"]
+    assert result["unknown_navigation"] == [{"navigation": "_SalesOrdr", "did_you_mean": ["_SalesOrder"]}]
+
+
+def test_mcp_returns_one_compact_json_text() -> None:
+    """AI には字下げなしの JSON 文字列 1 つだけを返し、structuredContent は付けない。"""
+    import asyncio
+    import json
+
+    res = asyncio.run(server.mcp.call_tool("get_entity", {"service": "SALES", "entity": "AddressType"}))
+    assert len(res.content) == 1
+    text = res.content[0].text
+    assert "\n" not in text and ", " not in text
+    assert json.loads(text)["complex_type"] == "AddressType"
+    assert res.structured_content is None
