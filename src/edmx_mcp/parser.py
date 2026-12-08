@@ -187,6 +187,51 @@ def _record_bool(annotation: ET.Element, property_name: str) -> bool | None:
     return None
 
 
+def _record_paths(annotation: ET.Element, property_name: str) -> list[str]:
+    """<Record><PropertyValue Property="RequiredProperties"><Collection><PropertyPath>A</PropertyPath>… の A の一覧。
+
+    _record_bool と同じく直下の Record だけを見る（NavigationRestrictions の入れ子を拾わない）。
+    """
+    for record in annotation:
+        if _tag(record) != "Record":
+            continue
+        for pv in record:
+            if _tag(pv) == "PropertyValue" and pv.get("Property") == property_name:
+                return [
+                    (path.text or "").strip()
+                    for coll in pv
+                    if _tag(coll) == "Collection"
+                    for path in coll
+                    if _tag(path) == "PropertyPath" and (path.text or "").strip()
+                ]
+    return []
+
+
+def _navigation_insertable(annotation: ET.Element) -> dict[str, bool]:
+    """NavigationRestrictions/RestrictedProperties から「このナビゲーション経由で登録できるか」を取る。"""
+    result: dict[str, bool] = {}
+    for record in (r for r in annotation if _tag(r) == "Record"):
+        for pv in record:
+            if _tag(pv) != "PropertyValue" or pv.get("Property") != "RestrictedProperties":
+                continue
+            for item in (r for coll in pv if _tag(coll) == "Collection" for r in coll if _tag(r) == "Record"):
+                nav, insertable = None, None
+                for v in item:
+                    if _tag(v) != "PropertyValue":
+                        continue
+                    if v.get("Property") == "NavigationProperty":
+                        nav = v.get("NavigationPropertyPath") or next(
+                            (c.text for c in v if _tag(c) == "NavigationPropertyPath"), None
+                        )
+                    elif v.get("Property") == "InsertRestrictions":
+                        wrapper = ET.Element("Annotation")
+                        wrapper.extend(list(v))
+                        insertable = _record_bool(wrapper, "Insertable")
+                if nav and insertable is not None:
+                    result[nav.strip()] = insertable
+    return result
+
+
 # ============================================================ OData V4
 
 
@@ -306,8 +351,10 @@ class _V4Parser:
             params = [self._property(p) for p in el if _tag(p) == "Parameter"]
             is_bound = _to_bool(el.get("IsBound"), False)
             binding_type = None
+            binding_is_collection = False
             if is_bound and params:
                 binding_type = params[0].type
+                binding_is_collection = params[0].is_collection
                 params = params[1:]  # binding parameter は呼び出し側で渡さないので除く
             return_el = next((c for c in el if _tag(c) == "ReturnType"), None)
             op = Operation(
@@ -318,6 +365,8 @@ class _V4Parser:
                 return_type=_return_type(return_el.get("Type") if return_el is not None else None),
                 is_bound=is_bound,
                 binding_type=binding_type,
+                binding_is_collection=binding_is_collection,
+                namespace=schema.get("Namespace"),
             )
             self.svc.operations.setdefault(op.name, []).append(op)
 
@@ -360,6 +409,12 @@ class _V4Parser:
             value = _record_bool(annotation, record_property)
             if value is not None:
                 es.flags[flag] = value
+        if term == f"{CAPABILITIES}.InsertRestrictions":
+            es.required_on_create = _record_paths(annotation, "RequiredProperties") or es.required_on_create
+        elif term == f"{CAPABILITIES}.UpdateRestrictions":
+            es.non_updatable = _record_paths(annotation, "NonUpdatableProperties") or es.non_updatable
+        elif term == f"{CAPABILITIES}.NavigationRestrictions":
+            es.navigation_insertable.update(_navigation_insertable(annotation))
 
     def _apply_external_annotations(self, annotations: ET.Element) -> None:
         """<Annotations Target="NS.Type/Prop"> を解決して、ラベルや可否を貼る。"""
