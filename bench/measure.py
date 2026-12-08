@@ -24,7 +24,8 @@ from edmx_mcp.repository import Repository
 SPECS = Path(sys.argv[1] if len(sys.argv) > 1 else "specs").resolve()
 V4 = str(SPECS / "CE_SALESORDER_0001.edmx")
 V2 = str(SPECS / "API_BUSINESS_PARTNER.edmx")
-S4, S2 = "CE_SALESORDER_0001", "API_BUSINESS_PARTNER"
+V2SO = str(SPECS / "API_SALES_ORDER_SRV.edmx")  # U2（移行）用。無ければ U2 は飛ばす
+S4, S2, S2SO = "CE_SALESORDER_0001", "API_BUSINESS_PARTNER", "API_SALES_ORDER_SRV"
 
 
 def tok(chars: int) -> int:
@@ -59,6 +60,10 @@ Q4 = dict(service=S2, entity_set="A_BusinessPartner",
           expand=["to_BusinessPartnerAddress"], top=10)
 CODE_NAMES = ["SalesOrder", "SoldToParty", "SalesOrderDate", "TotalNetAmount", "TransactionCurrency", "Material",
               "RequestedQuantity"]
+
+HEAD = ["SalesOrder", "SoldToParty", "SalesOrderDate", "TotalNetAmount", "TransactionCurrency", "LastChangeDate"]
+ITEM = ["SalesOrderItem", "Material", "RequestedQuantity", "RequestedQuantityUnit"]
+Q2 = dict(service=S4, entity_set="SalesOrder", filter="SoldToParty eq '17100001'", top=10, count=True)
 
 CASES = [
     # (id, 説明, grep の手順, ツールの手順)
@@ -97,6 +102,21 @@ CASES = [
               g(computed("SalesOrderItem_Type"), V4)],
      lambda: [t("get_entity", service=S4, entity="SalesOrder", writable="create"),
               t("get_entity", service=S4, entity="SalesOrderItem", writable="create")]),
+    ("U2", "V2 の受注取得 URL を V4 に書き換える（名前の対応表つき）",
+     lambda: [g(r'<EntityType Name="SalesOrder_Type">.*?</EntityType>', V4),
+              g(r'<EntityType Name="SalesOrderItem_Type">.*?</EntityType>', V4),
+              g(r'<Property Name="(Material|RequestedQuantityUnit|LastChangeDate)"[^>]*>', V2SO),
+              g(r'Target="SAP__self\.SalesOrder(Item)?_Type/\w+">(?:(?!</Annotations>).)*?Label" String="(Requested Qty Unit|Changed On[^"]*|Material|Product)"', V4)],
+     lambda: [t("build_odata_query", **Q2, select=HEAD, expand=["to_Item($select=" + ",".join(ITEM) + ")"]),
+              t("build_odata_query", **Q2, select=HEAD, expand=["_Item($select=" + ",".join(ITEM) + ")"]),
+              t("get_entity", service=S2SO, entity="A_SalesOrderItem", fields=["Material", "RequestedQuantityUnit"]),
+              t("search", keyword="product", service=S4),
+              t("get_entity", service=S4, entity="SalesOrderItem",
+                fields=["Product", "RequestedQuantitySAPUnit", "RequestedQuantityISOUnit"]),
+              t("build_odata_query", **Q2,
+                select=["SalesOrder", "SoldToParty", "SalesOrderDate", "TotalNetAmount", "TransactionCurrency",
+                        "LastChangeDateTime"],
+                expand=["_Item($select=SalesOrderItem,Product,RequestedQuantity,RequestedQuantitySAPUnit)"])]),
     ("U3", "明細の UpdatePrices を呼ぶ URL",
      lambda: [g(r'<Action Name="UpdatePrices".*?</Action>', V4),
               g(r'<Schema [^>]*>', V4),
@@ -122,6 +142,9 @@ def main() -> None:
     print("|---|---|---|---|")
     total_g = total_t = 0
     for cid, desc, grep_steps, tool_steps in CASES:
+        if cid == "U2" and not Path(V2SO).exists():
+            print(f"| {cid} | {desc} | （API_SALES_ORDER_SRV.edmx が無いので省略） | |")
+            continue
         gs, ts = grep_steps(), tool_steps()
         total_g += tok(sum(gs))
         total_t += tok(sum(ts))

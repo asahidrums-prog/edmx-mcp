@@ -3,13 +3,13 @@
 このツールを使うと得をするのはどんなときかを確かめるため、実際の SAP の EDMX 2 つで、AI が読む量（トークン数）を比べた記録です。
 
 - 計測日：2026-12-08
-- 使ったファイル：`CE_SALESORDER_0001`（OData V4、約 33 万文字）、`API_BUSINESS_PARTNER`（OData V2、約 55 万文字）
-- 再現方法：`specs/` に上の 2 ファイルを置いて `uv run python bench/measure.py specs`
+- 使ったファイル：`CE_SALESORDER_0001`（OData V4、約 33 万文字）、`API_BUSINESS_PARTNER`（OData V2、約 55 万文字）、`API_SALES_ORDER_SRV`（OData V2、約 27 万文字。U2 の移行ケースだけで使用）
+- 再現方法：`specs/` に上の 3 ファイルを置いて `uv run python bench/measure.py specs`（`API_SALES_ORDER_SRV` が無ければ U2 は飛ばす）
 
 ## 結論
 
 - **EDMX を丸ごと読ませるのは論外**です。1 ファイルで約 9.5 万〜16 万トークンかかり、ツールの 100 倍以上になります。
-- 本当の比較相手は「**grep で必要な所だけ読む**」やり方です。これと比べると、何か所も見る必要がある質問（URL 作成、登録データの作成、項目名のチェック）ではツールが 2.5〜13 倍少なく済みます。正しさの面でも有利です。
+- 本当の比較相手は「**grep で必要な所だけ読む**」やり方です。これと比べると、何か所も見る必要がある質問（URL 作成、登録データの作成、V2 から V4 への移行、項目名のチェック）ではツールが 2.5〜13 倍少なく済みます。正しさの面でも有利です。
 - 逆に「1 か所を見るだけ」の質問（P3・P5・U3・U5）では、grep の方が少し少なく済みます。
 - ツールを登録しておくだけで、説明文の分として**毎回約 1,900 トークン**かかります。1 回のやり取りで何度も EDMX を調べる作業でないと、元が取れません。
 
@@ -35,7 +35,7 @@
 | アクション・関数を呼ぶ | 呼び出しパスとパラメータ | P3, U3 |
 | 既存コードの名前チェック | URL やコードの中の項目名が実在するか | U4, P5 |
 | どの API を使うか探す | 複数の EDMX を横断して探す | U5 |
-| V2 から V4 への移行 | 旧 API と新 API の名前の対応 | 未計測（下記） |
+| V2 から V4 への移行 | 旧 API と新 API の名前の対応 | U2 |
 
 ## 結果
 
@@ -49,10 +49,13 @@ AI が読む量（トークンの概算）。かっこ内は手順の回数で�
 | P4 | V2 取引先＋住所の URL 作成 | 7,584（3） | 577（3） |
 | P5 | V2 打ち間違いの修正 | 140（3） | 295（2） |
 | U1 | 受注（ヘッダー＋明細）を登録する POST の中身 | 9,220（5） | 3,697（2） |
+| U2 | V2 の受注取得 URL を V4 に書き換える（名前の対応表つき） | 5,981（4） | 1,737（6） |
 | U3 | 明細の UpdatePrices を呼ぶ URL | 258（3） | 295（1） |
 | U4 | 既存コードの項目名チェック（7 個中 1 個が誤り） | 731（7） | 111（1） |
-| U5 | 与信（credit）の情報はどの API・どの項目か | 293（2） | 699（1） |
-| 合計 | | 27,115 | 7,288 |
+| U5 | 与信（credit）の情報はどの API・どの項目か | 293（2） | 738（1） |
+| 合計 | | 33,096 | 9,064 |
+
+U5 のツール側は、`specs/` に 3 つ目のファイル（API_SALES_ORDER_SRV）を置いたことで検索対象が増え、2 ファイルのときの 699 から 738 になっています。
 
 全文を読ませる場合は、V4 のケースで約 95,000、V2 のケースで約 157,000 です。
 
@@ -122,6 +125,31 @@ AI が読む量（トークンの概算）。かっこ内は手順の回数で�
 - ツール：`get_entity SalesOrder writable=create`、`get_entity SalesOrderItem writable=create`
 - 気をつける点：必要な情報が EDMX の 4 か所以上に散らばっていて、grep では一番拾い漏れが起きやすいケースです。
 
+### U2　V2 の受注取得 URL を V4 に書き換える
+
+- 対象のコード（V2、API_SALES_ORDER_SRV）：
+  `/A_SalesOrder?$select=SalesOrder,SoldToParty,SalesOrderDate,TotalNetAmount,TransactionCurrency,LastChangeDate,to_Item/SalesOrderItem,to_Item/Material,to_Item/RequestedQuantity,to_Item/RequestedQuantityUnit&$filter=SoldToParty eq '17100001'&$expand=to_Item&$top=10&$inlinecount=allpages`
+- 期待する答え（V4、CE_SALESORDER_0001）：
+  `/SalesOrder?$select=SalesOrder,SoldToParty,SalesOrderDate,TotalNetAmount,TransactionCurrency,LastChangeDateTime&$filter=SoldToParty eq '17100001'&$expand=_Item($select=SalesOrderItem,Product,RequestedQuantity,RequestedQuantitySAPUnit)&$top=10&$count=true`
+- 名前の対応表
+
+  | V2 | V4 | 手がかり |
+  |---|---|---|
+  | `A_SalesOrder` | `SalesOrder` | EntitySet 名 |
+  | `to_Item` | `_Item` | ツールの候補 |
+  | `LastChangeDate`（Edm.DateTime） | `LastChangeDateTime`（日時型） | ツールの候補。ラベルも「Changed On」と「Changed On/At」で近い。型が変わるので `$filter` の書き方も変わる |
+  | `Material`（ラベル Material） | `Product`（ラベル Product） | 名前もラベルも違う。`search "product"` で見つける |
+  | `RequestedQuantityUnit`（ラベル Requested Qty Unit） | `RequestedQuantitySAPUnit`（ラベル Requested Qty Unit） | ツールの候補は SAP 単位と ISO 単位の 2 つ。ラベルが同じ方を選ぶ |
+  | `$select=to_Item/…` と `$expand=to_Item` | `$expand=_Item($select=…)` | V4 の書き方 |
+  | `$inlinecount=allpages` | `$count=true` | V4 の書き方 |
+
+- grep：V4 の受注と明細の型の定義全体、V2 の該当項目（ラベル付き）、V4 のラベルの注釈を 3 つのラベルで検索
+- ツール：`build_odata_query`（`to_Item` のまま）→ `build_odata_query`（`_Item` に直して）→ V2 の `get_entity`（ラベル確認）→ `search "product"` → V4 の `get_entity`（候補の確認）→ 最後の `build_odata_query`
+- 気をつける点
+  - V2 と V4 で名前の違う項目はかなり多く、受注ヘッダーで 84 個中 22 個、明細で 96 個中 38 個ありました。ナビゲーションは `to_` が `_` に変わり、明細のものは `_Item…` という名前になります。
+  - V4 の型の定義にはラベルが書かれておらず、別の場所の注釈にあります。grep でラベルを突き合わせるには、探す言葉を先に知っている必要があります（今回の grep の数字は、答えの `Product` を知っている前提です）。
+  - `Material` → `Product` は、名前の候補でもラベルでも見つかりません。SAP の知識（S/4HANA では品目を Product と呼ぶ）が必要で、ツールでも AI が `search "product"` を思いつく必要があります。
+
 ### U3　明細の UpdatePrices を呼ぶ URL
 
 - 期待する答え：`POST /SalesOrderItem(SalesOrder='…',SalesOrderItem='…')/com.sap.gateway.srvd_a2x.api_salesorder.v0001.UpdatePrices`、本文は `{"PricingType": "…"}`
@@ -144,9 +172,9 @@ AI が読む量（トークンの概算）。かっこ内は手順の回数で�
 - ツール：`search "credit"`（サービスを指定せず全部を横断）
 - 気をつける点：grep は少なく済みますが、項目がどのエンティティに属するかは出てきません。ツールは所属のエンティティとサービスも返します。
 
-## 未計測・分かっている限界
+## 分かっている限界
 
-- **V2 から V4 への移行**（例：API_SALES_ORDER_SRV → CE_SALESORDER_0001）は、比較用の V2 受注 API の EDMX が手元にないため未計測です。
+- **V2 から V4 への名前の対応づけ**は、AI がツールを何回か呼んで組み立てる形です。2 つのエンティティを比べて「片方にしかない名前」と「ラベルが同じ項目」を一度に返すツールがあれば、手順を減らせる見込みです（未実装）。
 - **V2 には必須項目の情報がありません。**`required_on_create` などは V4 だけです。
 - `build_odata_query` の候補は名前の似ている順なので、名前が大きく違うもの（`Material` と `Product`）は出てきません。
 - `$filter` は項目名だけを確かめていて、値の型や書き方までは確かめていません。
