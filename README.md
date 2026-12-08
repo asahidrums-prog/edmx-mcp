@@ -6,6 +6,7 @@ AI コーディングエージェントが **必要な部分だけ** を取得�
 - OData V4 / V2 の両方に対応
 - エンティティ名・項目名を EDMX と照合してから OData クエリ URL を組み立てるので、名前の捏造を防げる
 - 初めて使う人向けの手順は [docs/guide.html](docs/guide.html)（ブラウザで開く）
+- grep で直接読む場合との比較は [docs/evaluation.md](docs/evaluation.md)
 - 仕様は [SPEC.md](SPEC.md)、仕様レビューでの決定は [docs/decisions.md](docs/decisions.md)
 
 ## セットアップ
@@ -52,9 +53,9 @@ EDMX_DIR=./specs uv run mcp dev src/edmx_mcp/server.py
 | `list_services` | 読み込めるサービスの一覧（名前、OData バージョン、EntitySet 数） |
 | `get_service_overview` | EntitySet と型・ラベル・登録/更新/削除の可否、操作名の一覧 |
 | `search` | 名前とラベルからエンティティ・項目・操作を探す |
-| `get_entity` | キー・項目・ナビゲーション（`fields` で必要な項目だけ）。ComplexType / EnumType も可 |
+| `get_entity` | キー・項目・ナビゲーション（`fields` で必要な項目だけ）。`writable="create"`/`"update"` で登録・更新に送ってよい項目と必須項目。ComplexType / EnumType も可 |
 | `get_navigation` | ナビゲーションの遷移先・多重度・遷移先のキー（`names` で必要なものだけ） |
-| `get_operation` | Action / Function / FunctionImport の HTTP メソッド・パラメータ・戻り値 |
+| `get_operation` | Action / Function / FunctionImport の HTTP メソッド・パラメータ・戻り値と、そのまま使える呼び出しパス |
 | `build_odata_query` | 項目名を検証したうえで `$select` `$filter` `$expand` などを含む相対 URL を作る |
 
 存在しない名前を渡すと、例外で止まらずに候補付きで返します。
