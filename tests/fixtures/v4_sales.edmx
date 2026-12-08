@@ -98,6 +98,34 @@
           <String>Order Quantity</String>
         </Annotation>
       </Annotations>
+      <Annotations Target="SAP__self.Container/SalesOrder">
+        <Annotation Term="SAP__capabilities.NavigationRestrictions">
+          <Record>
+            <PropertyValue Property="RestrictedProperties">
+              <Collection>
+                <Record>
+                  <PropertyValue Property="NavigationProperty" NavigationPropertyPath="_Item"/>
+                  <PropertyValue Property="InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="true"/></Record></PropertyValue>
+                </Record>
+              </Collection>
+            </PropertyValue>
+          </Record>
+        </Annotation>
+        <Annotation Term="SAP__capabilities.InsertRestrictions">
+          <Record>
+            <PropertyValue Property="RequiredProperties">
+              <Collection><PropertyPath>Customer</PropertyPath></Collection>
+            </PropertyValue>
+          </Record>
+        </Annotation>
+        <Annotation Term="SAP__capabilities.UpdateRestrictions">
+          <Record>
+            <PropertyValue Property="NonUpdatableProperties">
+              <Collection><PropertyPath>Customer</PropertyPath><PropertyPath>Status</PropertyPath></Collection>
+            </PropertyValue>
+          </Record>
+        </Annotation>
+      </Annotations>
       <Annotations Target="SAP__self.Container/SalesOrderArchive">
         <Annotation Term="SAP__common.Label" String="Archived Sales Orders"/>
         <Annotation Term="SAP__capabilities.InsertRestrictions">

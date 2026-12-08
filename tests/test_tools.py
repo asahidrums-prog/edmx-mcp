@@ -230,7 +230,9 @@ def test_get_operation_overloads() -> None:
         "http_method": "GET",
         "parameters": [{"name": "Material", "type": "Edm.String", "nullable": False}],
         "return_type": "Edm.Decimal",
+        "requests": [{"method": "GET", "path": "/GetPrice(Material='{Material}')"}],
     }
+    assert result["variants"][1]["requests"][0]["path"] == "/GetPrice(Material='{Material}',Customer='{Customer}')"
 
 
 def test_get_operation_bound_action() -> None:
@@ -272,3 +274,89 @@ def test_build_odata_query_tool_ambiguous_entity_set() -> None:
         "error": "entity set not found: SalesOrderType",
         "did_you_mean": ["SalesOrder", "SalesOrderArchive"],
     }
+
+
+# ---------------------------------------------------------------- 読む量を減らす工夫
+
+
+def test_get_navigation_filtered_by_names() -> None:
+    result = server.get_navigation("SALES", "SalesOrderItem", names=["_salesorder", "_SalesOrdr"])
+    assert [n["name"] for n in result["navigation"]] == ["_SalesOrder"]
+    assert result["unknown_navigation"] == [{"navigation": "_SalesOrdr", "did_you_mean": ["_SalesOrder"]}]
+
+
+def test_mcp_returns_one_compact_json_text() -> None:
+    """AI には字下げなしの JSON 文字列 1 つだけを返し、structuredContent は付けない。"""
+    import asyncio
+    import json
+
+    res = asyncio.run(server.mcp.call_tool("get_entity", {"service": "SALES", "entity": "AddressType"}))
+    assert len(res.content) == 1
+    text = res.content[0].text
+    assert "\n" not in text and ", " not in text
+    assert json.loads(text)["complex_type"] == "AddressType"
+    assert res.structured_content is None
+
+
+# ---------------------------------------------------------------- 使う場面に合わせた追加（POST の中身・操作の呼び出し）
+
+
+def test_get_entity_returns_create_and_update_rules() -> None:
+    result = server.get_entity("SALES", "SalesOrder", fields=["SalesOrder"], include_flags=True)
+    assert result["required_on_create"] == ["Customer"]
+    assert result["non_updatable"] == ["Customer", "Status"]
+    assert result["navigation_insertable"] == {"_Item": True}
+    plain = server.get_entity("SALES", "SalesOrder", fields=["SalesOrder"])
+    assert "required_on_create" not in plain
+
+
+def test_bound_action_request_path_per_entity_set() -> None:
+    (variant,) = server.get_operation("SALES", "Approve")["variants"]
+    assert variant["requests"] == [
+        {
+            "method": "POST",
+            "path": "/SalesOrder(SalesOrder='{SalesOrder}')/com.example.sales.Approve",
+            "body": {"Comment": "<Edm.String>"},
+        },
+        {
+            "method": "POST",
+            "path": "/SalesOrderArchive(SalesOrder='{SalesOrder}')/com.example.sales.Approve",
+            "body": {"Comment": "<Edm.String>"},
+        },
+    ]
+
+
+@pytest.mark.usefixtures("with_v2")
+def test_v2_function_import_request_uses_query_string() -> None:
+    (variant,) = server.get_operation("API_BUSINESS_PARTNER", "ReleaseBusinessPartner")["variants"]
+    assert variant["requests"] == [
+        {"method": "POST", "path": "/ReleaseBusinessPartner?BusinessPartner='{BusinessPartner}'"}
+    ]
+
+
+def test_bound_action_on_contained_type_goes_through_parent(use_fixture_repo: Path) -> None:
+    """紐づく型に EntitySet がない（ContainsTarget）とき、親の EntitySet から辿るパスを返す。"""
+    (use_fixture_repo / "CONTAINED.edmx").write_text(
+        """<edmx:Edmx xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx" Version="4.0"><edmx:DataServices>
+        <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="ns">
+          <EntityType Name="Item"><Key><PropertyRef Name="Id"/></Key><Property Name="Id" Type="Edm.Int32"/>
+            <NavigationProperty Name="_Config" Type="ns.Config" ContainsTarget="true"/></EntityType>
+          <EntityType Name="Config"><Key><PropertyRef Name="No"/></Key><Property Name="No" Type="Edm.String"/></EntityType>
+          <Action Name="Recalc" IsBound="true"><Parameter Name="_it" Type="ns.Config"/></Action>
+          <EntityContainer Name="C"><EntitySet Name="Items" EntityType="ns.Item"/></EntityContainer>
+        </Schema></edmx:DataServices></edmx:Edmx>"""
+    )
+    (variant,) = server.get_operation("CONTAINED", "Recalc")["variants"]
+    assert variant["requests"] == [{"method": "POST", "path": "/Items(Id={Id})/_Config/ns.Recalc"}]
+
+
+def test_get_entity_writable_create_and_update() -> None:
+    created = server.get_entity("SALES", "SalesOrder", writable="create")
+    names = [p["name"] for p in created["properties"]]
+    assert "TotalNetAmount" not in names  # Core.Computed なので登録時に送らない
+    assert created["required_on_create"] == ["Customer"]
+    assert created["navigation_insertable"] == {"_Item": True}
+    assert created["omitted_properties"] == 6 - len(names)
+    updated = server.get_entity("SALES", "SalesOrder", writable="update")
+    assert {"SalesOrder", "Customer", "Status", "TotalNetAmount"}.isdisjoint(p["name"] for p in updated["properties"])
+    assert server.get_entity("SALES", "SalesOrder", writable="delete")["error"].startswith("writable must be")

@@ -118,6 +118,9 @@ class EntitySet:
     entity_type: str
     label: str | None = None
     flags: dict[str, bool] = field(default_factory=dict)  # creatable, updatable, deletable など
+    required_on_create: list[str] = field(default_factory=list)  # V4: InsertRestrictions/RequiredProperties
+    non_updatable: list[str] = field(default_factory=list)  # V4: UpdateRestrictions/NonUpdatableProperties
+    navigation_insertable: dict[str, bool] = field(default_factory=dict)  # V4: NavigationRestrictions（深い登録の可否）
 
 
 @dataclass
@@ -131,6 +134,8 @@ class Operation:
     return_type: str | None
     is_bound: bool = False
     binding_type: str | None = None  # Bound の場合の紐づき先の型名（名前空間なし）
+    binding_is_collection: bool = False  # Collection(型) に紐づく（キーなしで呼ぶ）
+    namespace: str | None = None  # V4 の呼び出しパスに使う定義元の名前空間
 
 
 @dataclass

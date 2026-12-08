@@ -109,6 +109,20 @@ def test_v4_entity_set_flags_from_capabilities(v4_service: Service) -> None:
     assert archive.label == "Archived Sales Orders"
 
 
+def test_v4_required_and_non_updatable_properties(v4_service: Service) -> None:
+    so = v4_service.entity_sets["SalesOrder"]
+    assert so.required_on_create == ["Customer"]
+    assert so.non_updatable == ["Customer", "Status"]
+    assert so.flags == {"creatable": True, "updatable": True, "deletable": True}
+    assert v4_service.entity_sets["SalesOrderArchive"].required_on_create == []
+
+
+def test_v4_operation_keeps_namespace_and_binding_shape(v4_service: Service) -> None:
+    (approve,) = v4_service.operations["Approve"]
+    assert approve.namespace == "com.example.sales"
+    assert approve.binding_is_collection is False
+
+
 def test_v4_property_flags_from_core_computed(v4_service: Service) -> None:
     amount = v4_service.entity_types["SalesOrderType"].property("TotalNetAmount")
     assert amount is not None
