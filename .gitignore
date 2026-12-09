@@ -9,3 +9,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# 本物の AI での計測結果（bench/real_ai.py）
+bench/results/
